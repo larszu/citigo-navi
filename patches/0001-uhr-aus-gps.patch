@@ -1,0 +1,79 @@
+--- navit/vehicle/wince/vehicle_wince.c	2026-02-08 21:52:36
++++ navit/vehicle/wince/vehicle_wince.c	2026-11-11 22:49:06
+@@ -344,8 +344,66 @@
+     RegCloseKey(hkResult);
+     return 0;
+ }
++
++
++/*
++ * citigo-navi: Stellt Datum und Uhrzeit des Geräts aus einem gültigen $GPRMC.
++ * - Zeitzone einmalig auf Mitteleuropa mit Sommerzeit (letzter So. März 2:00 / letzter So. Okt. 3:00).
++ * - Uhr beim ersten gültigen Fix, danach höchstens einmal pro Stunde (GetTickCount).
++ * - Unplausible Daten (Jahr < 2024) werden verworfen: alte GPS-Module melden nach der
++ *   Wochenzähler-Wende (GPS week rollover) mitunter Daten von vor 20 Jahren.
++ */
++static void citigo_set_clock_from_rmc(const char *t, const char *d) {
++    static int tz_done = 0;
++    static DWORD last_set = 0;
++    static int ever_set = 0;
++    int hh, mi, ss, dd, mo, yy;
++    SYSTEMTIME st;
+ 
++    if (!t || !d || strlen(t) < 6 || strlen(d) < 6)
++        return;
++    if (ever_set && (GetTickCount() - last_set) < 3600000)
++        return;
++    if (sscanf(t, "%2d%2d%2d", &hh, &mi, &ss) != 3 || sscanf(d, "%2d%2d%2d", &dd, &mo, &yy) != 3)
++        return;
++    yy += 2000;
++    if (yy < 2024 || mo < 1 || mo > 12 || dd < 1 || dd > 31 || hh > 23 || mi > 59 || ss > 60)
++        return;
+ 
++    if (!tz_done) {
++        TIME_ZONE_INFORMATION tz;
++        memset(&tz, 0, sizeof(tz));
++        tz.Bias = -60;                      /* UTC+1 */
++        tz.StandardBias = 0;
++        tz.DaylightBias = -60;              /* Sommerzeit UTC+2 */
++        tz.StandardDate.wMonth = 10;        /* letzter Sonntag im Oktober, 3:00 */
++        tz.StandardDate.wDayOfWeek = 0;
++        tz.StandardDate.wDay = 5;
++        tz.StandardDate.wHour = 3;
++        tz.DaylightDate.wMonth = 3;         /* letzter Sonntag im März, 2:00 */
++        tz.DaylightDate.wDayOfWeek = 0;
++        tz.DaylightDate.wDay = 5;
++        tz.DaylightDate.wHour = 2;
++        wcscpy(tz.StandardName, L"W. Europe Standard Time");
++        wcscpy(tz.DaylightName, L"W. Europe Daylight Time");
++        SetTimeZoneInformation(&tz);
++        tz_done = 1;
++    }
++
++    memset(&st, 0, sizeof(st));
++    st.wYear = yy;
++    st.wMonth = mo;
++    st.wDay = dd;
++    st.wHour = hh;
++    st.wMinute = mi;
++    st.wSecond = ss > 59 ? 59 : ss;
++    if (SetSystemTime(&st)) {               /* SetSystemTime erwartet UTC, GPS liefert UTC */
++        last_set = GetTickCount();
++        ever_set = 1;
++        dbg(lvl_debug, "citigo-navi: Uhr aus GPS gestellt %04d-%02d-%02d %02d:%02d:%02d UTC", yy, mo, dd, hh, mi, ss);
++    }
++}
++
+ /**
+ * @brief This is a callback function, called when the fix timeout
+ * 		is done. Set the position to invalid.
+@@ -585,6 +643,9 @@
+                 strncpy(priv->fixtime, item[1], sizeof(priv->fixtime));
+             }
+ 
++            /* citigo-navi: Systemuhr aus GPS stellen (Navigon tat das bisher, Navit nicht). */
++            citigo_set_clock_from_rmc(item[1], item[9]);
++
+             dbg(lvl_info, "latitude '%2.4f' longitude %2.4f", priv->geo.lat, priv->geo.lng);
+ 
+         } else {

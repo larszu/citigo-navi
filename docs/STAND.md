@@ -10,7 +10,10 @@ Vollsicherung: `~/navigon-backup/NAVIGON-183834` (geprüft per Prüfsumme). Die 
 | OSM-Karte Deutschland in 3 Teilen < 2 GB (Stand 08.11.2026) | SD: `\Storage Card\navit\de-sued/mitte/nord.bin` | – |
 | Navigationsknopf → Navit, Navigon startet nicht mehr | `scripts/navit-als-navigation.py` | `--zurueck` |
 | CAN-Protokoll-Schalter (wirkungslos: in der Auslieferung entfernt) | `VwUserShell/VwCommunicationManager.ini` | Original zurückspielen |
-| Startprotokoll + Entwicklermodus (vorbereitet) | `scripts/geraet-anpassen.py` | `--zurueck` |
+| Startprotokoll + Entwicklermodus | `scripts/geraet-anpassen.py` | `--zurueck` |
+| Startbildschirm flach/modern (nur Paletten, gleiche Bildgrößen) | `scripts/skin-modern.py` → `VwUserShell/VW_UserShell_SkodaSkin.nfs` | Original aus Sicherung kopieren |
+| Navigon-Karten, -Stimmen, -Sonderziele gelöscht (3,1 GB) | `NAVIGON/map, sounds, poi` | aus Sicherung/Release |
+| TMC über UKW in Navit (BASt-LCL/ECL, CC BY 4.0) | `traffic citigo_tmc`, `Apps/Navit/tmc_de.bin` | Navit-Paket ohne |
 
 ## Navit-Erweiterungen (patches/, eigener WinCE-Build)
 | Funktion | Wie | Daten |

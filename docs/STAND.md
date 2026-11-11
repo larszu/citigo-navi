@@ -7,9 +7,9 @@ Vollsicherung: `~/navigon-backup/NAVIGON-183834` (geprüft per Prüfsumme). Die 
 | Was | Wo | Zurück |
 |---|---|---|
 | Navit 0.5.7 als App | `\My Flash Disk\Apps\Navit\` | Ordner löschen |
-| OSM-Karte Deutschland (3,55 GB, Stand 08.11.2026) | SD: `\Storage Card\navit\deutschland.bin` | – |
+| OSM-Karte Deutschland in 3 Teilen < 2 GB (Stand 08.11.2026) | SD: `\Storage Card\navit\de-sued/mitte/nord.bin` | – |
 | Navigationsknopf → Navit, Navigon startet nicht mehr | `scripts/navit-als-navigation.py` | `--zurueck` |
-| CAN-Protokoll an (alle 10 s, Ziel SD-Karte) | `VwUserShell/VwCommunicationManager.ini` | `VwLogTime=0` |
+| CAN-Protokoll-Schalter (wirkungslos: in der Auslieferung entfernt) | `VwUserShell/VwCommunicationManager.ini` | Original zurückspielen |
 | Startprotokoll + Entwicklermodus (vorbereitet) | `scripts/geraet-anpassen.py` | `--zurueck` |
 
 ## Navit-Erweiterungen (patches/, eigener WinCE-Build)

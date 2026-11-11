@@ -62,6 +62,8 @@ def patch_config(xml: str) -> str:
         if alt not in xml:
             sys.exit(f"Knopf nicht gefunden: {alt}")
         xml = xml.replace(alt, neu_)
+    # Eigenes schlankes Layout (scripts/layout-citigo.py), Tag/Nacht nach Sonnenstand + im Tunnel
+    xml = re.sub(r'default_layout="[^"]*"', 'default_layout="Citigo Tag" nightlayout_auto="1" tunnel_nightlayout="1"', xml, count=1)
     # Große Bedienelemente für 480x272 im Auto
     xml = xml.replace('<gui type="internal" enabled="yes">',
                       '<gui type="internal" enabled="yes" font_size="280" icon_xs="32" icon_s="48" icon_l="64">', 1)
@@ -103,9 +105,15 @@ def main() -> int:
         if f.name not in ("de_dict", "en_dict"):
             f.unlink()
 
+    import subprocess
+    subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "layout-citigo.py"), str(APP)], check=True)
+    # Nur Citigo-Layouts + Navit-Standard als Rückfall: weniger XML beim Start
+    for f in APP.glob("navit_layout_*.xml"):
+        if f.name not in ("navit_layout_citigo_tag.xml", "navit_layout_citigo_nacht.xml", "navit_layout_car.xml"):
+            f.unlink()
     cfg = APP / "navit.xml"
     patched = patch_config(cfg.read_text(encoding="utf-8"))
-    for needle in (f"wince:{GPS_PORT}", MAP_CARD, "citigo-log\\gps", 'speech type="espeak"', 'font_size="280"'):
+    for needle in (f"wince:{GPS_PORT}", MAP_CARD, "citigo-log\\gps", 'speech type="espeak"', 'font_size="280"', 'default_layout="Citigo Tag"'):
         if needle not in patched:
             sys.exit(f"Konfiguration nicht angepasst: {needle}")
     with open(cfg, "w", encoding="utf-8", newline="\r\n") as fh:

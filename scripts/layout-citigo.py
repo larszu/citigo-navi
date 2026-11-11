@@ -15,7 +15,7 @@ PALETTEN = {
     # Optik angelehnt an gängige Web-Karten (helles Grau, weiße Straßen, gelbe Fernstraßen)
     "Citigo Tag": dict(
         land="#f5f3f0", ort="#ecebe8", wasser="#aadaff", wald="#c8e6c0",
-        rand="#d6d3cf", s1="#ffffff", s2="#ffffff", s3="#ffffff", s4="#fde293", bahn="#f8c967",
+        rand="#c6c1b9", s1="#ffffff", s2="#ffffff", s3="#ffffff", s4="#fde293", bahn="#f8c967",
         route="#1a73e8", route_rand="#1557b0", zaeh="#f29900", stau="#ea4335", still="#a50e0e", gesperrt="#5f0000", text="#5f6368", halo="#ffffff",
         ort_text="#202124", pfeil="#1a73e8", pfeil_rand="#ffffff", ziel="#ea4335"),
     "Citigo Nacht": dict(
@@ -28,7 +28,8 @@ PALETTEN = {
 
 # (item_types, Zoomstufen, Breite Rand, Breite Füllung, Farbschlüssel)
 STRASSEN = [
-    ("street_0,living_street", "15-", 5, 3, "s1"),
+    ("street_0,living_street,street_pedestrian", "15-", 5, 3, "s1"),
+    ("street_pedestrian", "13-14", 4, 2, "s1"),
     ("street_1_city,street_1_land", "13-", 6, 4, "s1"),
     ("street_1_city,street_1_land", "12", 3, 2, "s1"),
     ("street_2_city,street_2_land", "11-", 8, 6, "s2"),
@@ -62,7 +63,8 @@ def layout(name: str, p: dict) -> str:
     # Positionspfeil: gefüllter Pfeil mit Rand, dreht mit der Fahrtrichtung
     a('\t<cursor w="44" h="44">')
     a('\t\t<itemgra>')
-    pfeil = '<coord x="0" y="-16"/><coord x="11" y="12"/><coord x="0" y="6"/><coord x="-11" y="12"/><coord x="0" y="-16"/>'
+    # Navit: +y zeigt in Fahrtrichtung (Standard-Layout hat die Spitze bei y=+21)
+    pfeil = '<coord x="0" y="16"/><coord x="11" y="-12"/><coord x="0" y="-6"/><coord x="-11" y="-12"/><coord x="0" y="16"/>'
     a(f'\t\t\t<polygon color="{p["pfeil"]}">{pfeil}</polygon>')
     a(f'\t\t\t<polyline color="{p["pfeil_rand"]}" width="2">{pfeil}</polyline>')
     a('\t\t</itemgra>')

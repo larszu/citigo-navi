@@ -31,27 +31,27 @@ LOCALES_KEEP = {"de", "en_GB"}
 
 NAV = 'navigation.nav_status&gt;=3'
 FREI = 'navigation.nav_status&lt;3'
-# Fahrzeug-Look: dunkle Kacheln, helle Schrift, Akzentgrün fürs Abbiegebanner
-GRUEN, WEISS, GRAU, DUNKEL = "#2f7d1f", "#1e252d", "#9aa5b1", "#eef2f5"
+# Fahrzeug-Look: fast schwarze Leisten (heben sich von Tag- und Nachtkarte ab), helle Schrift, Akzentgrün
+GRUEN, LEISTE, TEXT_LEISE, TEXT = "#2f7d1f", "#12171d", "#9aa5b1", "#ffffff"
 OSD_BLOCK = f"""<!-- citigo-navi: eigene Bedienelemente -->
 \t\t<!-- ohne Route -->
-\t\t<osd type="text" label="  Wohin?" command="gui.menu(1,&quot;#Wohin&quot;)" x="8" y="8" w="412" h="44" font_size="300" align="4" background_color="{WEISS}" text_color="{GRAU}" enable_expression="{FREI}"/>
-\t\t<osd type="button" src="gui_menu" command="gui.menu(1)" x="-52" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
-\t\t<osd type="text" label="${{tracking.item.street_name}} ${{tracking.item.street_name_systematic}}" x="0" y="-32" w="100%" h="32" font_size="260" background_color="{WEISS}" text_color="{DUNKEL}" enable_expression="vehicle.position_valid &amp;&amp; {FREI}"/>
+\t\t<osd type="text" label="  Wohin?" command="gui.menu(1,&quot;#Wohin&quot;)" x="8" y="8" w="412" h="44" font_size="300" align="4" background_color="{LEISTE}" text_color="{TEXT_LEISE}" enable_expression="{FREI}"/>
+\t\t<osd type="button" src="citigo_menu" command="gui.menu(1)" x="-52" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
+\t\t<osd type="text" label="${{tracking.item.street_name}} ${{tracking.item.street_name_systematic}}" x="0" y="-32" w="100%" h="32" font_size="260" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="vehicle.position_valid &amp;&amp; {FREI}"/>
 \t\t<!-- mit Route: Abbiegebanner -->
 \t\t<osd type="navigation_next_turn" x="0" y="0" w="68" h="64" icon_w="52" icon_h="52" icon_src="%s_wh" background_color="{GRUEN}" enable_expression="{NAV}"/>
-\t\t<osd type="text" label="${{navigation.item[1].length[named]}}" x="68" y="0" w="412" h="30" font_size="340" align="5" background_color="{GRUEN}" text_color="{WEISS}" enable_expression="{NAV}"/>
-\t\t<osd type="text" label="${{navigation.item[1].name}}" x="68" y="30" w="412" h="34" font_size="280" align="5" background_color="{GRUEN}" text_color="{WEISS}" enable_expression="{NAV}"/>
-\t\t<osd type="text" label="${{navigation.item.destination_time[arrival]}}   ${{navigation.item.destination_length[named]}}" x="0" y="-36" w="436" h="36" font_size="280" background_color="{WEISS}" text_color="{DUNKEL}" enable_expression="{NAV}"/>
-\t\t<osd type="button" src="gui_stop" command="gui.abort_navigation()" x="-44" y="-36" w="36" h="36" use_overlay="true" enable_expression="{NAV}"/>
-\t\t<osd type="toggle_announcer" icon_src="%s" x="-52" y="72" w="44" h="44" enable_expression="{NAV}"/>
+\t\t<osd type="text" label="${{navigation.item[1].length[named]}}" x="68" y="0" w="412" h="30" font_size="340" align="5" background_color="{GRUEN}" text_color="{TEXT}" enable_expression="{NAV}"/>
+\t\t<osd type="text" label="${{navigation.item[1].name}}" x="68" y="30" w="412" h="34" font_size="280" align="5" background_color="{GRUEN}" text_color="{TEXT}" enable_expression="{NAV}"/>
+\t\t<osd type="text" label="${{navigation.item.destination_time[arrival]}}   ${{navigation.item.destination_length[named]}}" x="0" y="-36" w="436" h="36" font_size="280" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="{NAV}"/>
+\t\t<osd type="button" src="citigo_stop" command="gui.abort_navigation()" x="-44" y="-40" w="44" h="44" use_overlay="true" enable_expression="{NAV}"/>
+\t\t<osd type="toggle_announcer" icon_src="citigo_%s" x="-52" y="72" w="44" h="44" enable_expression="{NAV}"/>
 \t\t<!-- Verkehrshinweis mit „Ignorieren" (Standard: Route wird angepasst, wie bei gängigen Karten-Apps) -->
-\t\t<osd type="text" label="${{navit.message}}" x="0" y="64" w="380" h="40" font_size="240" align="4" background_color="{WEISS}" text_color="{DUNKEL}" enable_expression="navit.message"/>
-\t\t<osd type="text" label="Ignorieren" command="citigo_tmc_ignorieren()" x="380" y="64" w="100" h="40" font_size="240" background_color="#5f6368" text_color="#ffffff" enable_expression="navit.message"/>
+\t\t<osd type="text" label="${{navit.message}}" x="0" y="64" w="380" h="40" font_size="240" align="4" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="navit.message"/>
+\t\t<osd type="text" label="Ignorieren" command="citigo_tmc_ignorieren()" x="380" y="64" w="100" h="40" font_size="240" background_color="#5f6368" text_color="{TEXT}" enable_expression="navit.message"/>
 \t\t<!-- immer: Zoom rechts, Zurückzentrieren wenn verschoben -->
-\t\t<osd type="button" src="gui_zoom_in" command="zoom_in()" x="-52" y="122" w="44" h="44" use_overlay="true"/>
-\t\t<osd type="button" src="gui_zoom_out" command="zoom_out()" x="-52" y="170" w="44" h="44" use_overlay="true"/>
-\t\t<osd type="button" src="follow" command="follow=0;set_center_cursor()" x="8" y="-84" w="44" h="44" enable_expression="follow&gt;1" use_overlay="true"/>
+\t\t<osd type="button" src="citigo_zoom_in" command="zoom_in()" x="-52" y="122" w="44" h="44" use_overlay="true"/>
+\t\t<osd type="button" src="citigo_zoom_out" command="zoom_out()" x="-52" y="170" w="44" h="44" use_overlay="true"/>
+\t\t<osd type="button" src="citigo_follow" command="follow=0;set_center_cursor()" x="8" y="-84" w="44" h="44" enable_expression="follow&gt;1" use_overlay="true"/>
 \t\t<osd type="cmd_interface" update_period="2" command="pitch=autozoom_active==0?pitch:(follow&gt;1?0:20);orientation=autozoom_active==0?orientation:(follow&gt;1?0:-1)" x="-1" y="-1" w="1" h="1"/>"""
 
 
@@ -60,7 +60,7 @@ def patch_config(xml: str) -> str:
     xml = xml.replace('source="wince:COM2:" baudrate="4800"',
                       f'source="wince:{GPS_PORT}" baudrate="{GPS_BAUD}" follow="1"')
     # Startposition
-    xml = re.sub(r'<navit center="[^"]+" zoom="\d+"', f'<navit center="{CENTER}" zoom="256"', xml, count=1)
+    xml = re.sub(r'<navit center="[^"]+" zoom="\d+"', f'<navit center="{CENTER}" zoom="64"', xml, count=1)
     # Mapsets: Beispielkarte aus, OSM-Mapset mit beiden Ablageorten an
     xml = xml.replace(
         '<map type="binfile" data="$NAVIT_SHAREDIR/maps/osm_bbox_11.3,47.9,11.7,48.2.bin"/>',
@@ -104,7 +104,7 @@ def patch_config(xml: str) -> str:
     # TMC-Verkehrsmeldungen über den UKW-Empfänger (offline); Ortstabelle auf der SD-Karte
     if '<traffic type="null"/>' not in xml:
         sys.exit("Konfiguration: <traffic type=\"null\"/> nicht gefunden")
-    xml = xml.replace('<traffic type="null"/>', r'<traffic type="citigo_tmc" data="\Storage Card\navit\tmc_de.bin"/>', 1)
+    xml = xml.replace('<traffic type="null"/>', r'<traffic type="citigo_tmc" data="\My Flash Disk\Apps\Navit\tmc_de.bin"/>', 1)
     # Hinweise (z. B. "Stau A5 ... - Route wird angepasst") 20 s sichtbar lassen
     xml = xml.replace('<navit center=', '<navit message_maxage="20" center=', 1)
     # Bedienung nach Art der bekannten Web-Karten-Apps (480x272, Finger im Auto):
@@ -114,7 +114,7 @@ def patch_config(xml: str) -> str:
     ende = xml.index('src="zoom_out.png"/>', start) + len('src="zoom_out.png"/>')
     xml = xml[:start] + OSD_BLOCK + xml[ende:]
     # Eigenes schlankes Layout (scripts/layout-citigo.py), Tag/Nacht nach Sonnenstand + im Tunnel
-    xml = re.sub(r'default_layout="[^"]*"', 'default_layout="Citigo Tag" nightlayout_auto="1" tunnel_nightlayout="1"', xml, count=1)
+    xml = re.sub(r'default_layout="[^"]*"', 'default_layout="Citigo Tag" tunnel_nightlayout="1"', xml, count=1)
     # Leistung auf dem alten Cartesio:
     # - Verschieben per Bitmap statt Neuzeichnen bei jedem Fingerzug
     # - Ausdrucks-OSD nur alle 2 s statt jede Sekunde auswerten
@@ -122,7 +122,7 @@ def patch_config(xml: str) -> str:
     xml = xml.replace('drag_bitmap="0"', 'drag_bitmap="1"', 1)
     # Große Bedienelemente für 480x272 im Auto
     xml = xml.replace('<gui type="internal" enabled="yes">',
-                      '<gui type="internal" enabled="yes" font_size="280" icon_xs="32" icon_s="48" icon_l="64" '
+                      '<gui type="internal" enabled="yes" font_size="240" icon_xs="32" icon_s="48" icon_l="64" '
                       'background_color="#101418" background_color2="#1e252d" text_color="#eef2f5" '
                       'text_background="#101418" on_map_click=\'menu("#Map Point")\'>', 1)
     # „Wohin?"-Seite: große Kacheln wie im Fahrzeug-Navi
@@ -135,6 +135,13 @@ def patch_config(xml: str) -> str:
 \t\t\t</a>
 \t\t\t"""
     xml = xml.replace("<a name='Actions'>", wohin + "<a name='Actions'>", 1)
+    haupt_alt = "<a name='Main Menu'><text>Main menu</text>"
+    if haupt_alt not in xml:
+        sys.exit("Hauptmenü nicht gefunden")
+    xml = xml.replace(haupt_alt, haupt_alt + "\n\t\t\t\t\t<a href='#Wohin'><img src='gui_search'><text>Wohin?</text></img></a>"
+                      "\n\t\t\t\t\t<img src='gui_map' onclick='back_to_map()'><text>Karte</text></img>", 1)
+    xml = xml.replace("<a href='#Route'><img src='gui_settings'><text>Route</text></img></a>",
+                      "<a href='#Route'><img src='gui_zoom_route'><text>Route</text></img></a>", 1)
     for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
@@ -204,6 +211,8 @@ def main() -> int:
     # Laufzeit-DLLs, die jede App im Apps-Ordner mitbringt (aus der eigenen Sicherung)
     for dll in ("NgAlloc.dll", "Png.dll"):
         shutil.copy2(BACKUP / "Apps" / "ManualReader" / dll, APP / dll)
+    for k in (ROOT / "assets" / "knoepfe").glob("*.png"):
+        shutil.copy2(k, APP / "icons" / k.name)
     icon = ROOT / "assets" / "icon_navit-app.png"
     if icon.exists():
         shutil.copy2(icon, APP / icon.name)
@@ -211,8 +220,11 @@ def main() -> int:
         print("Hinweis: assets/icon_navit-app.png fehlt")
 
     CARD.mkdir(parents=True, exist_ok=True)
-    if not (ROOT / "karten" / "tmc_de.bin").exists():
-        print("Hinweis: karten/tmc_de.bin fehlt (scripts/lcl-umwandeln.py) -> auf SD \\navit\\")
+    tmc = ROOT / "karten" / "tmc_de.bin"
+    if tmc.exists():
+        shutil.copy2(tmc, APP / "tmc_de.bin")   # TMC-Ortstabelle im internen Speicher: geht auch ohne SD-Karte
+    else:
+        sys.exit("karten/tmc_de.bin fehlt (scripts/lcl-umwandeln.py)")
     for t in MAP_TEILE:
         karte = ROOT / "karten" / f"{t}.bin"
         if not karte.exists():

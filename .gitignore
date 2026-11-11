@@ -4,3 +4,5 @@ paket/
 src/
 build-maptool/
 .DS_Store
+skin-extrakt/
+tools/

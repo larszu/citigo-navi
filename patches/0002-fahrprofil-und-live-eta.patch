@@ -57,12 +57,26 @@
  if(NOT USE_PLUGINS)
  	list(APPEND NAVIT_SRC  ${CMAKE_CURRENT_BINARY_DIR}/builtin.c)
 --- a/navit/citigo_lernen.c	1970-01-01 01:00:00
-+++ navit/citigo_lernen.c	2026-11-11 23:12:48
-@@ -0,0 +1,130 @@
++++ navit/citigo_lernen.c	2026-11-11 23:21:05
+@@ -0,0 +1,144 @@
 +/* citigo-navi: persönliches Fahrprofil, siehe citigo_lernen.h */
 +#include <stdio.h>
 +#include <string.h>
 +#include "citigo_lernen.h"
++#if defined(_WIN32_WCE) || defined(UNDER_CE) || defined(WINCE)
++#include <windows.h>
++/* Windows CE kennt kein remove(); DeleteFileW mit umgewandeltem Pfad */
++static int cl_loeschen(const char *pfad) {
++    wchar_t w[512];
++    if (!MultiByteToWideChar(CP_ACP, 0, pfad, -1, w, 512))
++        return -1;
++    return DeleteFileW(w) ? 0 : -1;
++}
++#else
++static int cl_loeschen(const char *pfad) {
++    return remove(pfad);
++}
++#endif
 +
 +#define CL_MAGIC 0x31504c43u /* "CLP1" */
 +
@@ -141,11 +155,11 @@
 +        return 0;
 +    if (fwrite(p, sizeof(*p), 1, f) != 1) {
 +        fclose(f);
-+        remove(tmp);
++        cl_loeschen(tmp);
 +        return 0;
 +    }
 +    fclose(f);
-+    remove(pfad);
++    cl_loeschen(pfad);
 +    return rename(tmp, pfad) == 0;
 +}
 +

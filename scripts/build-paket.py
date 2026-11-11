@@ -22,8 +22,9 @@ CARD = OUT / "Storage Card" / "navit"
 # Gerätewerte aus NAVIGON/Settings/UserSettings.default
 GPS_PORT = "COM2:"
 GPS_BAUD = "57600"
-MAP_CARD = r"\Storage Card\navit\deutschland.bin"
-MAP_FLASH = r"\My Flash Disk\Apps\Navit\maps\deutschland.bin"
+# Navit für WinCE liest nur Dateien < 2 GB (32-bit off_t) -> Deutschland in drei überlappenden Streifen
+MAP_TEILE = ["de-sued", "de-mitte", "de-nord"]
+MAP_CARD = r"\Storage Card\navit"
 CENTER = "10.4515 51.1657"  # Deutschland-Mitte, bis zum ersten GPS-Fix
 
 LOCALES_KEEP = {"de", "en_GB"}
@@ -38,8 +39,7 @@ def patch_config(xml: str) -> str:
     # Mapsets: Beispielkarte aus, OSM-Mapset mit beiden Ablageorten an
     xml = xml.replace(
         '<map type="binfile" data="$NAVIT_SHAREDIR/maps/osm_bbox_11.3,47.9,11.7,48.2.bin"/>',
-        f'<map type="binfile" enabled="yes" data="{MAP_CARD}"/>\n'
-        f'\t\t\t<map type="binfile" enabled="yes" data="{MAP_FLASH}"/>')
+        "\n\t\t\t".join(f'<map type="binfile" enabled="yes" data="{MAP_CARD}\\{t}.bin"/>' for t in MAP_TEILE))
     xml = xml.replace('<map type="binfile" enabled="yes" data="/media/mmc2/MapsNavit/osm_europe.bin"/>',
                       '<!-- Vorlage entfernt -->')
     # Sprachausgabe: eingebautes eSpeak, Deutsch
@@ -49,6 +49,19 @@ def patch_config(xml: str) -> str:
     xml = xml.replace(
         '<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,profilename,position_radius" data="track_%Y%m%d-%%i.gpx" flush_size="1000" flush_time="30"/>',
         r'<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,position_radius" data="\Storage Card\citigo-log\gps\track_%Y%m%d-%%i.gpx" flush_size="4000" flush_time="60"/>')
+    # Kartenknöpfe doppelt so groß (Finger im Auto), doppelte Alt-Zoomknöpfe aus
+    for alt, neu_ in [
+        ('x="-32" y="-126" w="24" h="24"', 'x="-56" y="-170" w="48" h="48"'),
+        ('x="8" y="-46" w="24" h="24"', 'x="8" y="-60" w="48" h="48"'),
+        ('x="40" y="-46" w="24" h="24"', 'x="64" y="-60" w="48" h="48"'),
+        ('x="72" y="-46" w="24" h="24"', 'x="120" y="-60" w="48" h="48"'),
+        ('x="8" y="-78" w="24" h="24"', 'x="8" y="-116" w="48" h="48"'),
+        ('<osd enabled="yes" type="button" x="-96" y="-96" command="zoom_in()"', '<osd enabled="no" type="button" x="-96" y="-96" command="zoom_in()"'),
+        ('<osd enabled="yes" type="button" x="0" y="-96" command="zoom_out()"', '<osd enabled="no" type="button" x="0" y="-96" command="zoom_out()"'),
+    ]:
+        if alt not in xml:
+            sys.exit(f"Knopf nicht gefunden: {alt}")
+        xml = xml.replace(alt, neu_)
     # Große Bedienelemente für 480x272 im Auto
     xml = xml.replace('<gui type="internal" enabled="yes">',
                       '<gui type="internal" enabled="yes" font_size="280" icon_xs="32" icon_s="48" icon_l="64">', 1)
@@ -112,11 +125,14 @@ def main() -> int:
         print("Hinweis: assets/icon_navit-app.png fehlt")
 
     CARD.mkdir(parents=True, exist_ok=True)
-    karte = ROOT / "karten" / "deutschland.bin"
-    if karte.exists():
-        print(f"Karte bereit: {karte} ({karte.stat().st_size / 1e9:.2f} GB) -> auf die SD-Karte nach \\navit\\")
-    else:
-        print("Hinweis: karten/deutschland.bin fehlt noch")
+    for t in MAP_TEILE:
+        karte = ROOT / "karten" / f"{t}.bin"
+        if not karte.exists():
+            print(f"Hinweis: karten/{t}.bin fehlt noch")
+        elif karte.stat().st_size >= 2**31 - 1:
+            sys.exit(f"{karte.name} ist zu groß für Navit/WinCE (>= 2 GB)")
+        else:
+            print(f"Kartenteil bereit: {karte.name} ({karte.stat().st_size / 1e9:.2f} GB)")
 
     size = sum(p.stat().st_size for p in APP.rglob("*") if p.is_file())
     print(f"App-Paket: {APP} ({size / 1e6:.1f} MB)")

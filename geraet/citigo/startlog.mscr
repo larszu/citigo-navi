@@ -33,18 +33,32 @@ Zeile = FormatTime("Y-m-d H:i:s") & " START Karte nach " & Warte & " s"
 WriteFile(Datei, Zeile & "^LF^", TRUE)
 
 # 3 Minuten lang alle 5 s melden, sobald sich etwas aendert
-Teile = Array("BTCore.exe", "PhoneApplication.exe", "VwUserShell.exe", "VwCommunicationExe.exe", "MediaPlayer.exe", "navit.exe")
+# (einzelne Abfragen; Array/ForEach kennt diese MortScript-Version nicht)
+# Uhr steht nach dem Start auf 2006 -> zusaetzlich Sekunden seit Skriptstart (t=)
 Alt = ""
 Runde = 0
 While ( Runde < 36 )
   Stand = ""
-  ForEach Teil in Values(Teile)
-    If ( ProcExists(Teil) )
-      Stand = Stand & " " & Teil
-    EndIf
-  EndForEach
+  If ( ProcExists("BTCore.exe") )
+    Stand = Stand & " BTCore"
+  EndIf
+  If ( ProcExists("PhoneApplication.exe") )
+    Stand = Stand & " Telefon"
+  EndIf
+  If ( ProcExists("VwUserShell.exe") )
+    Stand = Stand & " Startbildschirm"
+  EndIf
+  If ( ProcExists("VwCommunicationExe.exe") )
+    Stand = Stand & " Fahrzeug"
+  EndIf
+  If ( ProcExists("MediaPlayer.exe") )
+    Stand = Stand & " Mediaplayer"
+  EndIf
+  If ( ProcExists("navit.exe") )
+    Stand = Stand & " Navit"
+  EndIf
   If ( Stand ne Alt )
-    WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " laeuft:" & Stand & "^LF^", TRUE)
+    WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " t=" & (Warte + Runde * 5) & " laeuft:" & Stand & "^LF^", TRUE)
     Alt = Stand
   EndIf
   Sleep(5000)

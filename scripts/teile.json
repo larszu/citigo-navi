@@ -1,0 +1,8 @@
+{
+  "directory": "teile",
+  "extracts": [
+    {"output": "de-sued.osm.pbf",  "bbox": [5.5, 47.0, 15.5, 49.35]},
+    {"output": "de-mitte.osm.pbf", "bbox": [5.5, 49.25, 15.5, 51.55]},
+    {"output": "de-nord.osm.pbf",  "bbox": [5.5, 51.45, 15.5, 55.2]}
+  ]
+}

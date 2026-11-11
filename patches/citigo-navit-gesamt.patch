@@ -267,13 +267,13 @@
          return 1;
      case attr_street_name:
 --- a/navit/CMakeLists.txt	2026-02-08 21:52:36
-+++ navit/CMakeLists.txt	2026-11-12 00:09:55
++++ navit/CMakeLists.txt	2026-11-12 00:41:04
 @@ -11,7 +11,7 @@
  	event.c file.c geom.c graphics.c gui.c item.c layout.c log.c main.c map.c maps.c
  	linguistics.c mapset.c maptype.c menu.c messages.c bookmarks.c navit.c navit_nls.c navigation.c osd.c param.c phrase.c plugin.c popup.c
  	profile.c profile_option.c projection.c roadprofile.c route.c script.c search.c speech.c start_real.c sunriset.c transform.c track.c
 -	search_houseno_interpol.c traffic.c util.c vehicle.c vehicleprofile.c xmlconfig.c )
-+	search_houseno_interpol.c traffic.c citigo_lernen.c citigo_segmente.c citigo_navit.c util.c vehicle.c vehicleprofile.c xmlconfig.c )
++	search_houseno_interpol.c traffic.c citigo_lernen.c citigo_segmente.c citigo_eco.c citigo_navit.c util.c vehicle.c vehicleprofile.c xmlconfig.c )
  
  if(NOT USE_PLUGINS)
  	list(APPEND NAVIT_SRC  ${CMAKE_CURRENT_BINARY_DIR}/builtin.c)
@@ -837,9 +837,109 @@
 +int cs_rotation(const unsigned long *groessen, const double *zeiten, int n, unsigned long grenze, int *loeschen);
 +
 +#endif
+--- a/navit/citigo_eco.c	1970-01-01 01:00:00
++++ navit/citigo_eco.c	2026-11-12 00:40:47
+@@ -0,0 +1,69 @@
++/* citigo-navi: Eco-Wert, siehe citigo_eco.h */
++#include <string.h>
++#include "citigo_eco.h"
++
++#define BESCHL_GRENZE 1.6    /* m/s² - darüber zügiges Beschleunigen */
++#define BREMS_GRENZE -2.2    /* m/s² - darunter starkes Bremsen */
++#define LEER_GRENZE 45.0     /* s Stillstand, ab dann zählt Leerlauf */
++
++void eco_init(struct eco *e) {
++    memset(e, 0, sizeof(*e));
++    e->v_alt = -1;
++}
++
++void eco_schritt(struct eco *e, double v, double dt, int limit) {
++    double a;
++    if (dt <= 0 || dt > 5.0 || v < 0 || v > 250) {
++        e->v_alt = -1;
++        return;
++    }
++    e->km += v * dt / 3600.0;
++    if (e->v_alt >= 0) {
++        a = (v - e->v_alt) / 3.6 / dt;
++        if (a > BESCHL_GRENZE)
++            e->straf_beschl += (a - BESCHL_GRENZE) * dt;
++        else if (a < BREMS_GRENZE)
++            e->straf_brems += (BREMS_GRENZE - a) * dt;
++    }
++    if (limit > 0 && v > limit * 1.1)
++        e->straf_tempo += (v - limit * 1.1) / 10.0 * dt / 10.0;
++    if (v < 2.0) {
++        e->steht += dt;
++        if (e->steht > LEER_GRENZE)
++            e->straf_leer += dt / 30.0;
++    } else
++        e->steht = 0;
++    e->v_alt = v;
++}
++
++int eco_wert(const struct eco *e) {
++    double straf;
++    int w;
++    if (e->km < 1.0)
++        return -1;
++    straf = (e->straf_beschl * 2.0 + e->straf_brems * 2.0 + e->straf_tempo + e->straf_leer) / e->km;
++    w = (int)(100.0 - straf * 1.5 + 0.5);   /* kalibriert: zügiger Stadtverkehr (0-50 in 4 s, hart bremsen) ~ 50 */
++    return w < 0 ? 0 : w > 100 ? 100 : w;
++}
++
++enum eco_tipp eco_tipp(const struct eco *e) {
++    double m = 0.5;
++    enum eco_tipp t = ECO_TIPP_KEINER;
++    if (e->km < 1.0)
++        return ECO_TIPP_KEINER;
++    if (e->straf_beschl * 2.0 / e->km > m) { m = e->straf_beschl * 2.0 / e->km; t = ECO_TIPP_BESCHLEUNIGEN; }
++    if (e->straf_brems * 2.0 / e->km > m) { m = e->straf_brems * 2.0 / e->km; t = ECO_TIPP_BREMSEN; }
++    if (e->straf_tempo / e->km > m) { m = e->straf_tempo / e->km; t = ECO_TIPP_TEMPO; }
++    if (e->straf_leer / e->km > m) { t = ECO_TIPP_LEERLAUF; }
++    return t;
++}
++
++const char *eco_tipp_text(enum eco_tipp t) {
++    switch (t) {
++    case ECO_TIPP_BESCHLEUNIGEN: return "sanfter beschleunigen";
++    case ECO_TIPP_BREMSEN: return "vorausschauend rollen lassen";
++    case ECO_TIPP_TEMPO: return "Tempolimit halten";
++    case ECO_TIPP_LEERLAUF: return "bei langem Halt Motor aus";
++    default: return "sehr gleichmäßig gefahren";
++    }
++}
+--- a/navit/citigo_eco.h	1970-01-01 01:00:00
++++ navit/citigo_eco.h	2026-11-12 00:40:26
+@@ -0,0 +1,25 @@
++/*
++ * citigo-navi: Eco-Wert aus dem Fahrverhalten (nur aus Geschwindigkeit/Zeit, funktioniert ohne Fahrzeugdaten).
++ * Bewertet wie Eco-Trainer: sanftes Beschleunigen, vorausschauendes Bremsen, Tempo halten, wenig Leerlauf.
++ * Wert 0..100 (100 = sehr sparsam), dazu der wichtigste Tipp.
++ */
++#ifndef CITIGO_ECO_H
++#define CITIGO_ECO_H
++
++enum eco_tipp { ECO_TIPP_KEINER, ECO_TIPP_BESCHLEUNIGEN, ECO_TIPP_BREMSEN, ECO_TIPP_TEMPO, ECO_TIPP_LEERLAUF };
++
++struct eco {
++    double km;                 /* gefahrene Strecke */
++    double straf_beschl, straf_brems, straf_tempo, straf_leer;   /* Strafpunkte */
++    double v_alt;              /* letzte Geschwindigkeit km/h, <0 = keine */
++    double steht;              /* aktuelle Standzeit s */
++};
++
++void eco_init(struct eco *e);
++/* v km/h, dt s, limit km/h (0 = unbekannt) */
++void eco_schritt(struct eco *e, double v, double dt, int limit);
++int eco_wert(const struct eco *e);             /* -1 solange < 1 km gefahren */
++enum eco_tipp eco_tipp(const struct eco *e);
++const char *eco_tipp_text(enum eco_tipp t);
++
++#endif
 --- a/navit/citigo_navit.c	1970-01-01 01:00:00
-+++ navit/citigo_navit.c	2026-11-12 00:33:49
-@@ -0,0 +1,289 @@
++++ navit/citigo_navit.c	2026-11-12 00:41:04
+@@ -0,0 +1,304 @@
 +/*
 + * citigo-navi: Anbindung von citigo_lernen.c an Navit.
 + * - jede Positionsmeldung: Straßenklasse + Geschwindigkeit ins Profil (nur Summen, kein Ort)
@@ -867,6 +967,7 @@
 +#include "citigo_segmente.h"
 +#include "citigo_lernen.h"
 +#include "citigo_navit.h"
++#include "citigo_eco.h"
 +
 +#ifdef HAVE_API_WIN32_CE
 +#define CN_PFAD "\\Storage Card\\navit\\fahrprofil.dat"
@@ -1014,6 +1115,8 @@
 +
 +static double cn_letzt_fahrt;
 +static int cn_rest_min = -1;
++static struct eco cn_eco;
++static int cn_eco_bereit;
 +
 +/* Status für „Citigo Start" in den RAM (\Temp): Ziel, Restminuten, km, Stunden, Ø km/h */
 +static void cn_status_schreiben(void) {
@@ -1024,8 +1127,9 @@
 +#endif
 +    if (!f)
 +        return;
-+    fprintf(f, "%s\n%d\n%.1f\n%.3f\n%.0f\n", cn_rest_min >= 0 ? "Ziel" : "", cn_rest_min, cn_fahrt_km,
-+            cn_fahrt_s / 3600.0, cn_fahrt_s > 60 ? cn_fahrt_km / (cn_fahrt_s / 3600.0) : -1.0);
++    fprintf(f, "%s\n%d\n%.1f\n%.3f\n%.0f\n%d\n%s\n", cn_rest_min >= 0 ? "Ziel" : "", cn_rest_min, cn_fahrt_km,
++            cn_fahrt_s / 3600.0, cn_fahrt_s > 60 ? cn_fahrt_km / (cn_fahrt_s / 3600.0) : -1.0,
++            cn_eco_bereit ? eco_wert(&cn_eco) : -1, cn_eco_bereit ? eco_tipp_text(eco_tipp(&cn_eco)) : "");
 +    fclose(f);
 +}
 +
@@ -1082,6 +1186,17 @@
 +        cn_anwenden(vp, fenster);
 +    cn_letzt = t;
 +
++    if (!cn_eco_bereit) {
++        eco_init(&cn_eco);
++        cn_eco_bereit = 1;
++    }
++    {
++        int limit = 0;
++        if (tr && tracking_get_attr(tr, attr_maxspeed, &a, NULL))
++            limit = (int)a.u.num;
++        if (cn_letzt_fahrt > 0)
++            eco_schritt(&cn_eco, speed_kmh, t - cn_letzt_fahrt, limit);
++    }
 +    if (t - cn_letzt_fahrt > 0 && t - cn_letzt_fahrt <= 5.0 && speed_kmh >= 2.0) {
 +        cn_fahrt_km += speed_kmh * (t - cn_letzt_fahrt) / 3600.0;
 +        cn_fahrt_s += t - cn_letzt_fahrt;

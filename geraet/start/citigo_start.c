@@ -37,6 +37,8 @@ static DWORD letzte_eingabe;
 static char navi_ziel[64];
 static int navi_min = -1;
 static double fahrt_km = -1, fahrt_h = -1, fahrt_kmh = -1;
+static int eco = -1;
+static char eco_tipp[64];
 
 /* Fahrzeugdaten: Name -> (Offset, Typ, Faktor, Versatz) aus fahrzeug.ini */
 struct wert { const char *name; int offset; int typ; double faktor, versatz; };   /* typ: 1 u8, 2 u16le, 3 s16le */
@@ -164,6 +166,15 @@ static void navi_lesen(void) {
         fahrt_h = atof(z);
     if (fgets(z, sizeof(z), f))
         fahrt_kmh = atof(z);
+    eco = -1;
+    eco_tipp[0] = 0;
+    if (fgets(z, sizeof(z), f))
+        eco = atoi(z);
+    if (fgets(z, sizeof(z), f)) {
+        z[strcspn(z, "\r\n")] = 0;
+        memcpy(eco_tipp, z, sizeof(eco_tipp) - 1);
+        eco_tipp[sizeof(eco_tipp) - 1] = 0;
+    }
     fclose(f);
 }
 
@@ -218,6 +229,67 @@ static int vw_wert(int i, double *aus) {
         v = vw_speicher[w->offset] | (vw_speicher[w->offset + 1] << 8);
     *aus = (w->typ == 3 ? (double)(short)v : (double)v) * w->faktor + w->versatz;
     return 1;
+}
+
+/* ---------- Bluetooth-Diagnose: nFore-Registry einmal je Start auf die SD-Karte ---------- */
+
+static void reg_dump(FILE *f, HKEY wurzel, const wchar_t *pfad, int tiefe) {
+    HKEY k;
+    DWORD i, nl, dl, typ;
+    wchar_t name[128], unter[256];
+    BYTE daten[256];
+    char an[128];
+    if (tiefe > 4 || RegOpenKeyExW(wurzel, pfad, 0, 0, &k) != ERROR_SUCCESS)
+        return;
+    WideCharToMultiByte(CP_UTF8, 0, pfad, -1, an, sizeof(an), NULL, NULL);
+    fprintf(f, "[%s]\n", an);
+    for (i = 0;; i++) {
+        nl = 128;
+        dl = sizeof(daten);
+        if (RegEnumValueW(k, i, name, &nl, NULL, &typ, daten, &dl) != ERROR_SUCCESS)
+            break;
+        WideCharToMultiByte(CP_UTF8, 0, name, -1, an, sizeof(an), NULL, NULL);
+        if (typ == REG_DWORD && dl >= 4)
+            fprintf(f, "%s=dword:%lu\n", an, *(DWORD *)daten);
+        else if (typ == REG_SZ) {
+            char sv[256];
+            WideCharToMultiByte(CP_UTF8, 0, (wchar_t *)daten, -1, sv, sizeof(sv), NULL, NULL);
+            fprintf(f, "%s=\"%s\"\n", an, sv);
+        } else {
+            DWORD j;
+            fprintf(f, "%s=hex(%lu):", an, typ);
+            for (j = 0; j < dl && j < 64; j++)
+                fprintf(f, "%02x", daten[j]);
+            fprintf(f, "\n");
+        }
+    }
+    for (i = 0;; i++) {
+        nl = 128;
+        if (RegEnumKeyExW(k, i, name, &nl, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        if (wcslen(pfad) + wcslen(name) + 2 < 256) {
+            wcscpy(unter, pfad);
+            wcscat(unter, L"\\");
+            wcscat(unter, name);
+            reg_dump(f, wurzel, unter, tiefe + 1);
+        }
+    }
+    RegCloseKey(k);
+}
+
+static void bt_diagnose(void) {
+    static int erledigt;
+    FILE *f;
+    if (erledigt || GetTickCount() < 90000)   /* nach dem Verbinden des Handys */
+        return;
+    erledigt = 1;
+    CreateDirectoryW(L"\\Storage Card\\citigo-log", NULL);
+    f = fopen("\\Storage Card\\citigo-log\\bt_registry.txt", "w");
+    if (!f)
+        return;
+    reg_dump(f, HKEY_LOCAL_MACHINE, L"Software\\nFore", 0);
+    reg_dump(f, HKEY_CURRENT_USER, L"Software\\nFore", 0);
+    fclose(f);
 }
 
 /* ---------- Seiten ---------- */
@@ -275,6 +347,8 @@ static void zeichne(HDC dc) {
         text(dc, f_klein, C_LEISE, 28, 238, 130, 20, DT_LEFT, s);
         if (vw_wert(W_VERBRAUCH, &v))
             sprintf(s, "%.1f l/100 km", v);
+        else if (eco >= 0)
+            sprintf(s, "Eco-Wert %d", eco);
         else if (fahrt_km >= 0)
             sprintf(s, "%.1f km seit Start", fahrt_km);
         else
@@ -316,9 +390,11 @@ static void zeichne(HDC dc) {
     case S_FAHRDATEN:
         zeichne_bild(dc, &bg_fahrdaten, 0, 0, 0, 0, 480, 272);
         kopfzeile(dc);
-        ring(dc, &ring_eco, 150, 32, 65, 0);
-        text(dc, f_riesig, C_TEXT, 32, 112, 150, 44, DT_CENTER, "–");
+        ring(dc, &ring_eco, 150, 32, 65, eco >= 0 ? eco / 100.0 : 0);
+        sprintf(s, eco >= 0 ? "%d" : "–", eco);
+        text(dc, f_riesig, C_TEXT, 32, 112, 150, 44, DT_CENTER, s);
         text(dc, f_klein, C_LEISE, 32, 152, 150, 20, DT_CENTER, "Eco-Wert");
+        text(dc, f_klein, C_LEISE, 20, 232, 174, 20, DT_CENTER, eco >= 0 ? eco_tipp : "ab 1 km Fahrt");
         sprintf(s, vw_wert(W_VERBRAUCH, &v) ? "%.1f" : "–", v);
         text(dc, f_riesig, C_TEXT, 224, 75, 112, 40, DT_LEFT, s);
         sprintf(s, fahrt_km >= 0 ? "%.1f" : "–", fahrt_km);
@@ -407,6 +483,7 @@ static LRESULT CALLBACK proz(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         navi_lesen();
         vw_oeffnen();
+        bt_diagnose();
         if (seite == S_START && GetForegroundWindow() == h && GetTickCount() - letzte_eingabe > SPERRE_MS
             && !FindWindowW(L"NAVGRA", NULL))
             seite = S_UHR;

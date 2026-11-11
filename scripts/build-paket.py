@@ -29,6 +29,27 @@ CENTER = "10.4515 51.1657"  # Deutschland-Mitte, bis zum ersten GPS-Fix
 
 LOCALES_KEEP = {"de", "en_GB"}
 
+NAV = 'navigation.nav_status&gt;=3'
+FREI = 'navigation.nav_status&lt;3'
+GRUEN, WEISS, GRAU, DUNKEL = "#1e8e3e", "#ffffff", "#5f6368", "#202124"
+OSD_BLOCK = f"""<!-- citigo-navi: eigene Bedienelemente -->
+\t\t<!-- ohne Route -->
+\t\t<osd type="text" label="  Wohin?" command="gui.town()" x="8" y="8" w="412" h="44" font_size="300" align="4" background_color="{WEISS}" text_color="{GRAU}" enable_expression="{FREI}"/>
+\t\t<osd type="button" src="gui_menu" command="gui.menu(1)" x="-52" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
+\t\t<osd type="text" label="${{tracking.item.street_name}} ${{tracking.item.street_name_systematic}}" x="0" y="-32" w="100%" h="32" font_size="260" background_color="{WEISS}" text_color="{DUNKEL}" enable_expression="vehicle.position_valid &amp;&amp; {FREI}"/>
+\t\t<!-- mit Route: Abbiegebanner -->
+\t\t<osd type="navigation_next_turn" x="0" y="0" w="68" h="64" icon_w="52" icon_h="52" icon_src="%s_wh" background_color="{GRUEN}" enable_expression="{NAV}"/>
+\t\t<osd type="text" label="${{navigation.item[1].length[named]}}" x="68" y="0" w="412" h="30" font_size="340" align="5" background_color="{GRUEN}" text_color="{WEISS}" enable_expression="{NAV}"/>
+\t\t<osd type="text" label="${{navigation.item[1].name}}" x="68" y="30" w="412" h="34" font_size="280" align="5" background_color="{GRUEN}" text_color="{WEISS}" enable_expression="{NAV}"/>
+\t\t<osd type="text" label="${{navigation.item.destination_time[arrival]}}   ${{navigation.item.destination_length[named]}}" x="0" y="-36" w="436" h="36" font_size="280" background_color="{WEISS}" text_color="{DUNKEL}" enable_expression="{NAV}"/>
+\t\t<osd type="button" src="gui_stop" command="gui.abort_navigation()" x="-44" y="-36" w="36" h="36" use_overlay="true" enable_expression="{NAV}"/>
+\t\t<osd type="toggle_announcer" icon_src="%s" x="-52" y="72" w="44" h="44" enable_expression="{NAV}"/>
+\t\t<!-- immer: Zoom rechts, Zurückzentrieren wenn verschoben -->
+\t\t<osd type="button" src="gui_zoom_in" command="zoom_in()" x="-52" y="122" w="44" h="44" use_overlay="true"/>
+\t\t<osd type="button" src="gui_zoom_out" command="zoom_out()" x="-52" y="170" w="44" h="44" use_overlay="true"/>
+\t\t<osd type="button" src="follow" command="follow=0;set_center_cursor()" x="8" y="-84" w="44" h="44" enable_expression="follow&gt;1" use_overlay="true"/>
+\t\t<osd type="cmd_interface" update_period="2" command="pitch=autozoom_active==0?pitch:(follow&gt;1?0:20);orientation=autozoom_active==0?orientation:(follow&gt;1?0:-1)" x="-1" y="-1" w="1" h="1"/>"""
+
 
 def patch_config(xml: str) -> str:
     # GPS
@@ -49,29 +70,20 @@ def patch_config(xml: str) -> str:
     xml = xml.replace(
         '<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,profilename,position_radius" data="track_%Y%m%d-%%i.gpx" flush_size="1000" flush_time="30"/>',
         r'<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,position_radius" data="\Storage Card\citigo-log\gps\track_%Y%m%d-%%i.gpx" flush_size="4000" flush_time="60"/>')
-    # Kartenknöpfe doppelt so groß (Finger im Auto), doppelte Alt-Zoomknöpfe aus
-    for alt, neu_ in [
-        ('x="-32" y="-126" w="24" h="24"', 'x="-56" y="-170" w="48" h="48"'),
-        ('x="8" y="-46" w="24" h="24"', 'x="8" y="-60" w="48" h="48"'),
-        ('x="40" y="-46" w="24" h="24"', 'x="64" y="-60" w="48" h="48"'),
-        ('x="72" y="-46" w="24" h="24"', 'x="120" y="-60" w="48" h="48"'),
-        ('x="8" y="-78" w="24" h="24"', 'x="8" y="-116" w="48" h="48"'),
-        ('<osd enabled="yes" type="button" x="-96" y="-96" command="zoom_in()"', '<osd enabled="no" type="button" x="-96" y="-96" command="zoom_in()"'),
-        ('<osd enabled="yes" type="button" x="0" y="-96" command="zoom_out()"', '<osd enabled="no" type="button" x="0" y="-96" command="zoom_out()"'),
-    ]:
-        if alt not in xml:
-            sys.exit(f"Knopf nicht gefunden: {alt}")
-        xml = xml.replace(alt, neu_)
+    # Bedienung nach Art der bekannten Web-Karten-Apps (480x272, Finger im Auto):
+    # ohne Route: Suchleiste „Wohin?" + Menü oben, runde Zoomknöpfe rechts, aktuelle Straße unten
+    # mit Route: grünes Abbiegebanner oben, Ankunft/Restweg + Beenden unten
+    start = xml.index('<osd type="text" label="${navigation.item[1].name}"')
+    ende = xml.index('src="zoom_out.png"/>', start) + len('src="zoom_out.png"/>')
+    xml = xml[:start] + OSD_BLOCK + xml[ende:]
     # Eigenes schlankes Layout (scripts/layout-citigo.py), Tag/Nacht nach Sonnenstand + im Tunnel
     xml = re.sub(r'default_layout="[^"]*"', 'default_layout="Citigo Tag" nightlayout_auto="1" tunnel_nightlayout="1"', xml, count=1)
     # Leistung auf dem alten Cartesio:
     # - Verschieben per Bitmap statt Neuzeichnen bei jedem Fingerzug
     # - Ausdrucks-OSD nur alle 2 s statt jede Sekunde auswerten
-    # - Kompass-OSD aus (zeichnet bei jedem Update neu)
+    # - Kompass weg (zeichnet bei jedem Update neu); Bildschirmelemente siehe OSD_BLOCK
     xml = xml.replace('drag_bitmap="0"', 'drag_bitmap="1"', 1)
-    xml = xml.replace('<osd type="cmd_interface" update_period="1"', '<osd type="cmd_interface" update_period="2"', 1)
-    xml = xml.replace('<osd type="compass" enabled="yes"', '<osd type="compass" enabled="no"', 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', '<osd type="compass" enabled="no"'):
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     # Große Bedienelemente für 480x272 im Auto

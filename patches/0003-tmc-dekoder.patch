@@ -1,0 +1,116 @@
+--- a/navit/citigo_tmc.c	1970-01-01 01:00:00
++++ navit/citigo_tmc.c	2026-11-11 23:55:07
+@@ -0,0 +1,71 @@
++/* citigo-navi: RDS-TMC-Dekoder, siehe citigo_tmc.h */
++#include <string.h>
++#include "citigo_tmc.h"
++
++#define TMC_WIEDERHOLUNG_S 60.0
++
++void tmc_init(struct tmc *t) {
++    memset(t, 0, sizeof(*t));
++    t->ltn = -1;
++}
++
++static int tmc_neu(struct tmc *t, unsigned int schluessel, double jetzt) {
++    int i;
++    for (i = 0; i < TMC_SPEICHER; i++)
++        if (t->zuletzt[i].schluessel == schluessel && t->zuletzt[i].zeit > 0
++            && jetzt - t->zuletzt[i].zeit < TMC_WIEDERHOLUNG_S) {
++            t->zuletzt[i].zeit = jetzt;
++            return 0;
++        }
++    t->zuletzt[t->pos].schluessel = schluessel;
++    t->zuletzt[t->pos].zeit = jetzt;
++    t->pos = (t->pos + 1) % TMC_SPEICHER;
++    return 1;
++}
++
++int tmc_gruppe(struct tmc *t, unsigned int a, unsigned int b, unsigned int c, unsigned int d, double jetzt,
++               struct tmc_meldung *m) {
++    unsigned int typ = (b >> 12) & 0xf, version_b = (b >> 11) & 1;
++    a &= 0xffff; b &= 0xffff; c &= 0xffff; d &= 0xffff;
++    t->gruppen++;
++
++    /* 3A: Open Data Application - Kennung des TMC-Dienstes */
++    if (typ == 3 && !version_b) {
++        if ((d == 0xcd46 || d == 0xcd47) && ((c >> 14) & 3) == 0) {   /* Variante 0 */
++            t->ltn = (int)((c >> 6) & 0x3f);
++            t->pi = a;
++        }
++        return 0;
++    }
++    if (typ != 8 || version_b)
++        return 0;
++    t->tmc_gruppen++;
++    if ((b >> 4) & 1)            /* T=1: Abstimm-/Senderinformation, keine Verkehrsmeldung */
++        return 0;
++
++    memset(m, 0, sizeof(*m));
++    m->pi = a;
++    m->ltn = t->ltn;
++    m->ort = d;
++    if ((b >> 3) & 1) {          /* F=1: Einzelgruppen-Meldung */
++        m->dauer = (int)(b & 7);
++        m->umleitung = (int)((c >> 15) & 1);
++        m->mehrgruppe = 0;
++    } else {                     /* Mehrgruppen-Meldung: nur die erste Gruppe (Bit 15 in C gesetzt) */
++        if (!((c >> 15) & 1))
++            return 0;
++        m->dauer = -1;
++        m->umleitung = 0;
++        m->mehrgruppe = 1;
++    }
++    m->richtung = (int)((c >> 14) & 1);
++    m->ausdehnung = (int)((c >> 11) & 7);
++    m->ereignis = c & 0x7ff;
++    if (m->ereignis == 0)
++        return 0;
++    if (!tmc_neu(t, (m->ereignis << 21) ^ ((unsigned int)m->richtung << 20) ^ (m->ort << 2) ^ (unsigned int)m->ausdehnung,
++                 jetzt))
++        return 0;
++    t->meldungen++;
++    return 1;
++}
+--- a/navit/citigo_tmc.h	1970-01-01 01:00:00
++++ navit/citigo_tmc.h	2026-11-11 23:55:07
+@@ -0,0 +1,39 @@
++/*
++ * citigo-navi: RDS-TMC-Dekoder (ALERT-C, ISO 14819-1), reine Logik.
++ * Eingang: RDS-Gruppen (4 Blöcke). Ausgang: TMC-Meldungen (Ereignis, Ort, Richtung, Ausdehnung, Dauer).
++ * - Gruppe 3A mit AID 0xCD46/0xCD47 liefert Tabellennummer (LTN) und Sender-Kennung
++ * - Gruppe 8A: Einzel- und Mehrgruppen-Meldungen (bei Mehrgruppen wird die erste Gruppe ausgewertet,
++ *   Zusatzinformationen der Folgegruppen werden übersprungen)
++ * - Wiederholungen (TMC sendet jede Meldung mehrfach) werden 60 s lang unterdrückt
++ */
++#ifndef CITIGO_TMC_H
++#define CITIGO_TMC_H
++
++struct tmc_meldung {
++    unsigned int pi;          /* Sender (Programmkennung) */
++    int ltn;                  /* Location Table Number, Deutschland = 1; -1 unbekannt */
++    unsigned int ereignis;    /* Event-Code (ECL), 11 bit */
++    unsigned int ort;         /* Location-Code (LCL), 16 bit */
++    int richtung;             /* 0 = positive Richtung, 1 = negative Richtung */
++    int ausdehnung;           /* Anzahl Punkte (0..7) in Gegenrichtung des Verkehrs */
++    int dauer;                /* Dauer-/Persistenzcode 0..7 (Einzelgruppe), sonst -1 */
++    int umleitung;            /* Umleitungsempfehlung */
++    int mehrgruppe;
++};
++
++#define TMC_SPEICHER 64
++
++struct tmc {
++    int ltn;
++    unsigned int pi;
++    struct { unsigned int schluessel; double zeit; } zuletzt[TMC_SPEICHER];
++    int pos;
++    unsigned long gruppen, tmc_gruppen, meldungen;
++};
++
++void tmc_init(struct tmc *t);
++/* Gibt 1 zurück und füllt *m, wenn die Gruppe eine neue (nicht wiederholte) Meldung enthält. */
++int tmc_gruppe(struct tmc *t, unsigned int a, unsigned int b, unsigned int c, unsigned int d, double jetzt_s,
++               struct tmc_meldung *m);
++
++#endif

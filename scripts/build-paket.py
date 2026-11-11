@@ -70,6 +70,33 @@ def patch_config(xml: str) -> str:
     xml = xml.replace(
         '<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,profilename,position_radius" data="track_%Y%m%d-%%i.gpx" flush_size="1000" flush_time="30"/>',
         r'<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,position_radius" data="\Storage Card\citigo-log\gps\track_%Y%m%d-%%i.gpx" flush_size="4000" flush_time="60"/>')
+    # Fahrprofil Citigo/Deutschland: realistische Durchschnittswerte statt Navit-Vorgaben.
+    # OSM-Tempolimits nutzt Navit ohnehin (min(Schild, Profil)); das Profil ist Obergrenze/Erfahrungswert.
+    # Vorher: Wohnstraßen 10 km/h -> große Umwege um Wohngebiete; Feldwege gleich schnell wie Wohnstraßen.
+    alt_car = xml[xml.index('<vehicleprofile name="car" '):]
+    alt_car = alt_car[:alt_car.index('</vehicleprofile>')]
+    kopf = alt_car[:alt_car.index('>') + 1]
+    neu_car = kopf + """
+\t\t\t<roadprofile item_types="street_0,street_service,street_parking_lane" speed="10"/>
+\t\t\t<roadprofile item_types="living_street" speed="7"/>
+\t\t\t<roadprofile item_types="track_paved" speed="15"/>
+\t\t\t<roadprofile item_types="track_gravelled,track_unpaved" speed="3"/>
+\t\t\t<roadprofile item_types="street_1_city" speed="25"/>
+\t\t\t<roadprofile item_types="street_2_city" speed="35"/>
+\t\t\t<roadprofile item_types="street_3_city" speed="42"/>
+\t\t\t<roadprofile item_types="street_4_city" speed="48"/>
+\t\t\t<roadprofile item_types="highway_city" speed="80"/>
+\t\t\t<roadprofile item_types="street_1_land" speed="50"/>
+\t\t\t<roadprofile item_types="street_2_land" speed="70"/>
+\t\t\t<roadprofile item_types="street_3_land" speed="80"/>
+\t\t\t<roadprofile item_types="street_4_land" speed="88"/>
+\t\t\t<roadprofile item_types="street_n_lanes" speed="105"/>
+\t\t\t<roadprofile item_types="highway_land" speed="115"/>
+\t\t\t<roadprofile item_types="ramp" speed="50"/>
+\t\t\t<roadprofile item_types="roundabout" speed="20"/>
+\t\t\t<roadprofile item_types="ferry" speed="15"/>
+\t\t"""
+    xml = xml.replace(alt_car, neu_car, 1)
     # Bedienung nach Art der bekannten Web-Karten-Apps (480x272, Finger im Auto):
     # ohne Route: Suchleiste „Wohin?" + Menü oben, runde Zoomknöpfe rechts, aktuelle Straße unten
     # mit Route: grünes Abbiegebanner oben, Ankunft/Restweg + Beenden unten
@@ -83,7 +110,7 @@ def patch_config(xml: str) -> str:
     # - Ausdrucks-OSD nur alle 2 s statt jede Sekunde auswerten
     # - Kompass weg (zeichnet bei jedem Update neu); Bildschirmelemente siehe OSD_BLOCK
     xml = xml.replace('drag_bitmap="0"', 'drag_bitmap="1"', 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?'):
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     # Große Bedienelemente für 480x272 im Auto

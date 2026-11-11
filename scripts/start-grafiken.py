@@ -104,8 +104,6 @@ def ohne_dynamik_fahrzeug():
     t = zurueck_knopf() + f'<text x="90" y="22" {m.FONT} font-size="15" fill="{m.TEXT}" font-weight="600">Fahrzeug</text>'
     for cx, einheit, name in ((120, "U/min", "Drehzahl"), (360, "°C", "Kühlmittel")):
         t += f'<rect x="{cx-108}" y="36" width="216" height="180" rx="16" fill="{m.KACHEL}"/>'
-        t += f'<text x="{cx}" y="156" {m.FONT} font-size="13" fill="{m.LEISE}" text-anchor="middle">{einheit}</text>'
-        t += f'<text x="{cx}" y="206" {m.FONT} font-size="14" fill="{m.TEXT}" text-anchor="middle">{name}</text>'
     for i, a in enumerate(("Außen", "Öl", "Gang", "Bordnetz")):
         x = 12 + i * 117
         t += f'<rect x="{x}" y="224" width="111" height="40" rx="10" fill="{m.KACHEL}"/>'
@@ -114,9 +112,8 @@ def ohne_dynamik_fahrzeug():
 
 
 def ohne_dynamik_fahrdaten():
-    t = zurueck_knopf() + f'<text x="90" y="22" {m.FONT} font-size="15" fill="{m.TEXT}" font-weight="600">Fahrdaten · seit Start</text>'
+    t = zurueck_knopf() + f'<text x="90" y="22" {m.FONT} font-size="15" fill="{m.TEXT}" font-weight="600">Fahrdaten</text>'
     t += f'<rect x="12" y="36" width="190" height="228" rx="16" fill="{m.KACHEL}"/>'
-    t += f'<text x="107" y="162" {m.FONT} font-size="12" fill="{m.LEISE}" text-anchor="middle">Eco-Wert</text>'
     for i, (a, c) in enumerate((("Ø Verbrauch", "l/100 km"), ("Strecke", "km"), ("Fahrzeit", "h"), ("Ø Tempo", "km/h"))):
         x, y = 210 + (i % 2) * 134, 36 + (i // 2) * 116
         t += f'<rect x="{x}" y="{y}" width="126" height="108" rx="14" fill="{m.KACHEL}"/>'

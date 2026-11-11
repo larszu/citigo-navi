@@ -129,7 +129,12 @@ static HFONT schrift(int hoehe, int dick) {
 static void text(HDC dc, HFONT f, COLORREF c, int x, int y, int w, int h, UINT ausrichtung, const char *s) {
     wchar_t ws[160];
     RECT r;
+    int i;
     MultiByteToWideChar(CP_UTF8, 0, s, -1, ws, 160);   /* Quelltext und Navit-Datei sind UTF-8 */
+    /* deutsche Zahlen: Dezimalkomma (nur zwischen Ziffern, Uhrzeit "14:32" bleibt) */
+    for (i = 1; ws[i] && ws[i + 1]; i++)
+        if (ws[i] == L'.' && ws[i - 1] >= L'0' && ws[i - 1] <= L'9' && ws[i + 1] >= L'0' && ws[i + 1] <= L'9')
+            ws[i] = L',';
     r.left = x; r.top = y; r.right = x + w; r.bottom = y + h;
     SelectObject(dc, f);
     SetTextColor(dc, c);
@@ -232,10 +237,13 @@ static void kopfzeile(HDC dc) {
     char t[16], a[16];
     double v;
     uhrzeit(t, NULL);
-    text(dc, f_mittel, C_TEXT, 190, 4, 100, 26, DT_CENTER, t);
+    if (seite == S_START)
+        text(dc, f_mittel, C_TEXT, 190, 4, 100, 26, DT_CENTER, t);
+    else
+        text(dc, f_mittel, C_TEXT, 400, 4, 68, 26, DT_RIGHT, t);
     if (vw_wert(W_AUSSEN, &v)) {
         sprintf(a, "%.0f °C", v);
-        text(dc, f_klein, C_LEISE, 330, 4, 70, 26, DT_RIGHT, a);
+        text(dc, f_klein, C_LEISE, seite == S_START ? 330 : 320, 4, 70, 26, DT_RIGHT, a);
     }
 }
 
@@ -292,6 +300,10 @@ static void zeichne(HDC dc) {
             strcpy(s, "–");
         }
         text(dc, f_riesig, C_TEXT, 280, 104, 160, 46, DT_CENTER, s);
+        text(dc, f_klein, C_LEISE, 40, 146, 160, 20, DT_CENTER, "U/min");
+        text(dc, f_klein, C_LEISE, 280, 146, 160, 20, DT_CENTER, "°C");
+        text(dc, f_mittel, C_TEXT, 40, 196, 160, 20, DT_CENTER, "Drehzahl");
+        text(dc, f_mittel, C_TEXT, 280, 196, 160, 20, DT_CENTER, "Kühlmittel");
         sprintf(s, vw_wert(W_AUSSEN, &v) ? "%.0f °C" : "–", v);
         text(dc, f_mittel, C_TEXT, 24, 244, 100, 20, DT_LEFT, s);
         sprintf(s, vw_wert(W_OEL, &v) ? "%.0f °C" : "–", v);
@@ -306,17 +318,18 @@ static void zeichne(HDC dc) {
         kopfzeile(dc);
         ring(dc, &ring_eco, 150, 32, 65, 0);
         text(dc, f_riesig, C_TEXT, 32, 112, 150, 44, DT_CENTER, "–");
+        text(dc, f_klein, C_LEISE, 32, 152, 150, 20, DT_CENTER, "Eco-Wert");
         sprintf(s, vw_wert(W_VERBRAUCH, &v) ? "%.1f" : "–", v);
-        text(dc, f_riesig, C_TEXT, 224, 86, 112, 40, DT_LEFT, s);
+        text(dc, f_riesig, C_TEXT, 224, 75, 112, 40, DT_LEFT, s);
         sprintf(s, fahrt_km >= 0 ? "%.1f" : "–", fahrt_km);
-        text(dc, f_riesig, C_TEXT, 358, 86, 112, 40, DT_LEFT, s);
+        text(dc, f_riesig, C_TEXT, 358, 75, 112, 40, DT_LEFT, s);
         if (fahrt_h >= 0)
             sprintf(s, "%d:%02d", (int)fahrt_h, (int)((fahrt_h - (int)fahrt_h) * 60));
         else
             strcpy(s, "–");
-        text(dc, f_riesig, C_TEXT, 224, 202, 112, 40, DT_LEFT, s);
+        text(dc, f_riesig, C_TEXT, 224, 191, 112, 40, DT_LEFT, s);
         sprintf(s, fahrt_kmh >= 0 ? "%.0f" : "–", fahrt_kmh);
-        text(dc, f_riesig, C_TEXT, 358, 202, 112, 40, DT_LEFT, s);
+        text(dc, f_riesig, C_TEXT, 358, 191, 112, 40, DT_LEFT, s);
         break;
     case S_UHR: {
         RECT r = {0, 0, 480, 272};

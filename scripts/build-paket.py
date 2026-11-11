@@ -65,7 +65,9 @@ def patch_config(xml: str) -> str:
     # Mapsets: Beispielkarte aus, OSM-Mapset mit beiden Ablageorten an
     xml = xml.replace(
         '<map type="binfile" data="$NAVIT_SHAREDIR/maps/osm_bbox_11.3,47.9,11.7,48.2.bin"/>',
-        "\n\t\t\t".join(f'<map type="binfile" enabled="yes" data="{MAP_CARD}\\{t}.bin"/>' for t in MAP_TEILE))
+        # Diagnose: kleine Umgebungskarte im internen Speicher zuerst (trennt „SD/große Dateien" von „Speicher/Zeichnen")
+        r'<map type="binfile" enabled="yes" data="\My Flash Disk\Apps\Navit\maps\test_umgebung.bin"/>' + "\n\t\t\t"
+        + "\n\t\t\t".join(f'<map type="binfile" enabled="yes" data="{MAP_CARD}\\{t}.bin"/>' for t in MAP_TEILE))
     xml = xml.replace('<map type="binfile" enabled="yes" data="/media/mmc2/MapsNavit/osm_europe.bin"/>',
                       '<!-- Vorlage entfernt -->')
     # Sprachausgabe: eingebautes eSpeak, Deutsch
@@ -229,6 +231,10 @@ def main() -> int:
         print("Hinweis: assets/icon_navit-app.png fehlt")
 
     CARD.mkdir(parents=True, exist_ok=True)
+    test = ROOT / "karten" / "test_umgebung.bin"
+    if test.exists():
+        (APP / "maps").mkdir(exist_ok=True)
+        shutil.copy2(test, APP / "maps" / test.name)
     tmc = ROOT / "karten" / "tmc_de.bin"
     if tmc.exists():
         shutil.copy2(tmc, APP / "tmc_de.bin")   # TMC-Ortstabelle im internen Speicher: geht auch ohne SD-Karte

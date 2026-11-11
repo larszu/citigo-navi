@@ -46,3 +46,8 @@ python3 scripts/build-paket.py
 
 ## Wiederherstellen
 Release-Archiv herunterladen, Teile zusammensetzen (`cat geraet-sicherung.tar.part-* > geraet-sicherung.tar`), entpacken und den Inhalt 1:1 auf das Laufwerk `NAVIGON` kopieren.
+
+## Tests
+```bash
+cc -o /tmp/t test/test_citigo_lernen.c src/navit/citigo_lernen.c -lm && /tmp/t
+```

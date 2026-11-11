@@ -31,10 +31,11 @@ LOCALES_KEEP = {"de", "en_GB"}
 
 NAV = 'navigation.nav_status&gt;=3'
 FREI = 'navigation.nav_status&lt;3'
-GRUEN, WEISS, GRAU, DUNKEL = "#1e8e3e", "#ffffff", "#5f6368", "#202124"
+# Fahrzeug-Look: dunkle Kacheln, helle Schrift, Akzentgrün fürs Abbiegebanner
+GRUEN, WEISS, GRAU, DUNKEL = "#2f7d1f", "#1e252d", "#9aa5b1", "#eef2f5"
 OSD_BLOCK = f"""<!-- citigo-navi: eigene Bedienelemente -->
 \t\t<!-- ohne Route -->
-\t\t<osd type="text" label="  Wohin?" command="gui.town()" x="8" y="8" w="412" h="44" font_size="300" align="4" background_color="{WEISS}" text_color="{GRAU}" enable_expression="{FREI}"/>
+\t\t<osd type="text" label="  Wohin?" command="gui.menu(1,&quot;#Wohin&quot;)" x="8" y="8" w="412" h="44" font_size="300" align="4" background_color="{WEISS}" text_color="{GRAU}" enable_expression="{FREI}"/>
 \t\t<osd type="button" src="gui_menu" command="gui.menu(1)" x="-52" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
 \t\t<osd type="text" label="${{tracking.item.street_name}} ${{tracking.item.street_name_systematic}}" x="0" y="-32" w="100%" h="32" font_size="260" background_color="{WEISS}" text_color="{DUNKEL}" enable_expression="vehicle.position_valid &amp;&amp; {FREI}"/>
 \t\t<!-- mit Route: Abbiegebanner -->
@@ -66,10 +67,10 @@ def patch_config(xml: str) -> str:
     # Sprachausgabe: eingebautes eSpeak, Deutsch
     xml = re.sub(r'<speech type="cmdline"[^>]*/>',
                  '<speech type="espeak" language="de" cps="15"/>', xml, count=1)
-    # GPS-Mitschnitt: bewusst AUS (Lars, 11.11.2026). Pfad bleibt nur als Vorlage.
+    # GPS-Mitschnitt AN (Lars, 11.11.2026: Bewegungsprofile erlaubt). Nur SD-Karte; navit.exe kürzt auf 200 MB.
     xml = xml.replace(
         '<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,profilename,position_radius" data="track_%Y%m%d-%%i.gpx" flush_size="1000" flush_time="30"/>',
-        r'<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,position_radius" data="\Storage Card\citigo-log\gps\track_%Y%m%d-%%i.gpx" flush_size="4000" flush_time="60"/>')
+        r'<log enabled="yes" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,position_radius" data="\Storage Card\citigo-log\gps\track_%Y%m%d-%%i.gpx" flush_size="4000" flush_time="60"/>')
     # Fahrprofil Citigo/Deutschland: realistische Durchschnittswerte statt Navit-Vorgaben.
     # OSM-Tempolimits nutzt Navit ohnehin (min(Schild, Profil)); das Profil ist Obergrenze/Erfahrungswert.
     # Vorher: Wohnstraßen 10 km/h -> große Umwege um Wohngebiete; Feldwege gleich schnell wie Wohnstraßen.
@@ -110,12 +111,24 @@ def patch_config(xml: str) -> str:
     # - Ausdrucks-OSD nur alle 2 s statt jede Sekunde auswerten
     # - Kompass weg (zeichnet bei jedem Update neu); Bildschirmelemente siehe OSD_BLOCK
     xml = xml.replace('drag_bitmap="0"', 'drag_bitmap="1"', 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"'):
-        if nadel not in xml:
-            sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     # Große Bedienelemente für 480x272 im Auto
     xml = xml.replace('<gui type="internal" enabled="yes">',
-                      '<gui type="internal" enabled="yes" font_size="280" icon_xs="32" icon_s="48" icon_l="64">', 1)
+                      '<gui type="internal" enabled="yes" font_size="280" icon_xs="32" icon_s="48" icon_l="64" '
+                      'background_color="#101418" background_color2="#1e252d" text_color="#eef2f5" '
+                      'text_background="#101418" on_map_click=\'menu("#Map Point")\'>', 1)
+    # „Wohin?"-Seite: große Kacheln wie im Fahrzeug-Navi
+    wohin = """<a name='Wohin'><text>Wohin?</text>
+\t\t\t\t<img src='gui_town' onclick='town()'><text>Adresse</text></img>
+\t\t\t\t<img src='gui_formerdests' onclick='formerdests()'><text>Letzte Ziele</text></img>
+\t\t\t\t<img src='gui_bookmark' onclick='bookmarks()'><text>Favoriten</text></img>
+\t\t\t\t<img cond='navit.route.route_status&amp;1' src='gui_zoom_route' onclick='navit.zoom_to_route();redraw_map();back_to_map()'><text>Route zeigen</text></img>
+\t\t\t\t<img cond='navit.route.route_status&amp;1' src='gui_stop' onclick='abort_navigation();refresh()'><text>Navigation beenden</text></img>
+\t\t\t</a>
+\t\t\t"""
+    xml = xml.replace("<a name='Actions'>", wohin + "<a name='Actions'>", 1)
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"'):
+        if nadel not in xml:
+            sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     return xml
 
 

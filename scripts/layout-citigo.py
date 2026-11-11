@@ -16,12 +16,12 @@ PALETTEN = {
     "Citigo Tag": dict(
         land="#f5f3f0", ort="#ecebe8", wasser="#aadaff", wald="#c8e6c0",
         rand="#d6d3cf", s1="#ffffff", s2="#ffffff", s3="#ffffff", s4="#fde293", bahn="#f8c967",
-        route="#1a73e8", route_rand="#1557b0", text="#5f6368", halo="#ffffff",
+        route="#1a73e8", route_rand="#1557b0", zaeh="#f29900", stau="#ea4335", still="#a50e0e", gesperrt="#5f0000", text="#5f6368", halo="#ffffff",
         ort_text="#202124", pfeil="#1a73e8", pfeil_rand="#ffffff", ziel="#ea4335"),
     "Citigo Nacht": dict(
         land="#242f3e", ort="#2b3646", wasser="#17263c", wald="#263c3f",
         rand="#1f2835", s1="#38414e", s2="#3f4a59", s3="#4b5666", s4="#746855", bahn="#9a7f50",
-        route="#4f9bff", route_rand="#1f4f8f", text="#9ca5b3", halo="#242f3e",
+        route="#4f9bff", route_rand="#1f4f8f", zaeh="#f9ab00", stau="#ff5a4e", still="#d33b3b", gesperrt="#ff8a80", text="#9ca5b3", halo="#242f3e",
         ort_text="#d0d6de", pfeil="#4f9bff", pfeil_rand="#0d1117", ziel="#ff6b5a"),
 }
 
@@ -82,6 +82,11 @@ def layout(name: str, p: dict) -> str:
         a(f'\t\t<itemgra item_types="{typen}" order="{order}"><polyline width="{fuell}" color="{p[f]}"/></itemgra>')
     a(f'\t\t<itemgra item_types="street_route" order="2-"><polyline width="13" color="{p["route_rand"]}"/>'
       f'<polyline width="9" color="{p["route"]}"/></itemgra>')
+    # Verkehr wie gängige Web-Karten: orange zäh, rot Stau, dunkelrot Stillstand, gestrichelt gesperrt
+    for typ, farbe in (("traffic_slow", "zaeh"), ("traffic_queue", "stau"), ("traffic_stationary", "still")):
+        a(f'\t\t<itemgra item_types="{typ}" order="9-"><polyline width="7" color="{p[farbe]}"/></itemgra>')
+        a(f'\t\t<itemgra item_types="{typ}" order="4-8"><polyline width="4" color="{p[farbe]}"/></itemgra>')
+    a(f'\t\t<itemgra item_types="traffic_closed" order="4-"><polyline width="7" color="{p["gesperrt"]}" dash="6,4"/></itemgra>')
     a(f'\t\t<itemgra item_types="waypoint,route_end" order="0-"><circle color="{p["ziel"]}" radius="10" width="4"/></itemgra>')
     a('\t</layer>')
 

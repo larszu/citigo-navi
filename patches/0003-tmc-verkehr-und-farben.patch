@@ -1,0 +1,1960 @@
+--- a/navit/item_def.h	2026-02-08 21:52:36
++++ navit/item_def.h	2026-11-12 00:00:56
+@@ -529,6 +529,11 @@
+ ITEM(sports_track)
+ ITEM(archaeological_site)
+ ITEM(embankment)
++/* citigo-navi: Verkehrsstörungen nach Schwere (für Farben im Kartenlayout); am Ende der Linien-Gruppe angehängt, damit sich keine bestehenden Typnummern verschieben */
++ITEM(traffic_slow)
++ITEM(traffic_queue)
++ITEM(traffic_stationary)
++ITEM(traffic_closed)
+ /* Area */
+ ITEM2(0xc0000000, area)
+ ITEM2(0xc0000001, area_unspecified)
+--- a/navit/item.h	2026-02-08 21:52:36
++++ navit/item.h	2026-11-12 00:00:56
+@@ -45,6 +45,8 @@
+ #define item_is_poly_place(item) ((item).type >= type_poly_place1 && (item).type <= type_poly_place6)
+ #define item_is_point(item) ((item).type < type_line)
+ #define item_is_custom_poi(item) ((item).type >= type_poi_customg && (item).type < type_line)
++/* citigo-navi: alle Arten von Verkehrsstörungs-Items (Routing behandelt sie gleich) */
++#define item_type_is_traffic(t) ((t) == type_traffic_distortion || ((t) >= type_traffic_slow && (t) <= type_traffic_closed))
+ #define item_is_street(item)                                                                                           \
+     (((item).type >= type_street_nopass && (item).type <= type_roundabout)                                             \
+      || ((item).type >= type_street_pedestrian && (item).type <= type_track_grass)                                     \
+--- a/navit/route.c	2026-02-08 21:52:36
++++ navit/route.c	2026-11-12 00:00:56
+@@ -92,6 +92,7 @@
+ #include "graphics.h"
+ #include "item.h"
+ #include "map.h"
++#include "citigo_navit.h"
+ #include "mapset.h"
+ #include "navigation.h"
+ #include "navit_nls.h"
+@@ -1903,6 +1904,9 @@
+     struct roadprofile *vehicleroadprofile = vehicleprofile_get_roadprofile(profile, over->item.type);
+     bool usable = true;
+     int vehiclemaxspeed = (vehicleroadprofile && vehicleroadprofile->speed) ? vehicleroadprofile->speed : INT_MAX;
++    /* citigo-navi: gelernte Geschwindigkeit dieses Abschnitts im aktuellen Zeitfenster */
++    if (vehiclemaxspeed != INT_MAX)
++        vehiclemaxspeed = citigo_navit_seg_speed(&over->item, vehiclemaxspeed);
+     int roadmaxspeed =
+         (over->flags & AF_SPEED_LIMIT)
+             ? RSD_MAXSPEED(over)
+@@ -1982,7 +1986,7 @@
+     result.maxspeed = INT_MAX;
+ 
+     for (tmp = start->start; tmp; tmp = tmp->start_next) {
+-        if (tmp->data.item.type == type_traffic_distortion && tmp->start == start && tmp->end == end) {
++        if (item_type_is_traffic(tmp->data.item.type) && tmp->start == start && tmp->end == end) {
+             if ((tmp->data.flags & (dir > 0 ? profile->flags_forward_mask : profile->flags_reverse_mask))
+                 != profile->flags)
+                 continue;
+@@ -1994,7 +1998,7 @@
+         }
+     }
+     for (tmp = start->end; tmp; tmp = tmp->end_next) {
+-        if (tmp->data.item.type == type_traffic_distortion && tmp->end == start && tmp->start == end) {
++        if (item_type_is_traffic(tmp->data.item.type) && tmp->end == start && tmp->start == end) {
+             if ((tmp->data.flags & (dir < 0 ? profile->flags_forward_mask : profile->flags_reverse_mask))
+                 != profile->flags)
+                 continue;
+@@ -2062,7 +2066,7 @@
+         return INT_MAX;
+     if (from && from->seg == over)
+         return INT_MAX;
+-    if (over->data.item.type == type_traffic_distortion)
++    if (item_type_is_traffic(over->data.item.type))
+         return INT_MAX;
+     if ((over->start->flags & RP_TRAFFIC_DISTORTION) && (over->end->flags & RP_TRAFFIC_DISTORTION)
+         && route_get_traffic_distortion(over, dir, profile, &dist) && dir != 2 && dir != -2) {
+@@ -2248,7 +2252,7 @@
+         s = start->start;
+         while (s) {
+             if (route_graph_segment_match(s, seg)) {
+-                if (s->data.item.type != type_none && s->data.item.type != type_traffic_distortion && delay) {
++                if (s->data.item.type != type_none && !item_type_is_traffic(s->data.item.type) && delay) {
+                     struct route_graph_segment_data data;
+                     struct item item;
+                     memset(&data, 0, sizeof(data));
+@@ -2260,7 +2264,7 @@
+                     s->start->flags |= RP_TRAFFIC_DISTORTION;
+                     s->end->flags |= RP_TRAFFIC_DISTORTION;
+                     route_graph_add_segment(this, s->start, s->end, &data);
+-                } else if (s->data.item.type == type_traffic_distortion && !delay) {
++                } else if (item_type_is_traffic(s->data.item.type) && !delay) {
+                     s->data.item.type = type_none;
+                 }
+             }
+@@ -2354,13 +2358,13 @@
+         for (curr = s_pnt->start; curr; curr = curr->start_next) {
+             if ((curr->end == e_pnt) && item_is_equal(curr->data.item, *item))
+                 curr->data.item.type = type_none;
+-            else if (curr->data.item.type == type_traffic_distortion)
++            else if (item_type_is_traffic(curr->data.item.type))
+                 s_pnt->flags |= RP_TRAFFIC_DISTORTION;
+         }
+ 
+         e_pnt->flags &= ~RP_TRAFFIC_DISTORTION;
+         for (curr = e_pnt->end; curr; curr = curr->end_next)
+-            if (curr->data.item.type == type_traffic_distortion)
++            if (item_type_is_traffic(curr->data.item.type))
+                 e_pnt->flags |= RP_TRAFFIC_DISTORTION;
+ #else
+         struct route_graph_segment *found = NULL, *prev;
+@@ -2395,7 +2399,7 @@
+                 else
+                     s_pnt->start = curr->start_next;
+             } else {
+-                if (curr->data.item.type == type_traffic_distortion)
++                if (item_type_is_traffic(curr->data.item.type))
+                     s_pnt->flags |= RP_TRAFFIC_DISTORTION;
+                 prev = curr;
+             }
+@@ -2413,7 +2417,7 @@
+                 else
+                     s_pnt->end = curr->end_next;
+             } else {
+-                if (curr->data.item.type == type_traffic_distortion)
++                if (item_type_is_traffic(curr->data.item.type))
+                     e_pnt->flags |= RP_TRAFFIC_DISTORTION;
+                 prev = curr;
+             }
+@@ -3148,7 +3152,7 @@
+                 return;
+             }
+         }
+-        if (item->type == type_traffic_distortion)
++        if (item_type_is_traffic(item->type))
+             route_graph_add_traffic_distortion(rg, profile, item, 0);
+         else if (item->type == type_street_turn_restriction_no || item->type == type_street_turn_restriction_only)
+             route_graph_add_turn_restriction(rg, item);
+--- a/navit/traffic.c	2026-02-08 21:52:36
++++ navit/traffic.c	2026-11-12 00:01:12
+@@ -280,6 +280,7 @@
+ static struct seg_data * seg_data_new(void);
+ static struct item * tm_add_item(struct map *map, enum item_type type, int id_hi, int id_lo,
+                                  int flags, struct attr **attrs, struct coord *c, int count, char * id);
++static enum item_type citigo_traffic_typ(struct seg_data * data, int speed, int item_maxspeed, struct item * item);
+ #ifdef TRAFFIC_DEBUG
+ static void tm_dump_item_to_textfile(struct item * item);
+ #endif
+@@ -2767,7 +2768,36 @@
+  * @param item The road item to which the traffic distortion refers (not the traffic distortion item)
+  * @param data Segment data
+  * @param item_maxspeed Speed limit for the item, `INT_MAX` if none
++ */
++/**
++ * citigo-navi: Item-Typ nach Schwere der Störung, damit das Kartenlayout sie wie gängige
++ * Web-Karten einfärben kann (orange zäh, rot Stau, dunkelrot Stillstand, Sperrung).
++ * Maßstab ist das Verhältnis erwarteter Geschwindigkeit zur üblichen Geschwindigkeit des Abschnitts.
+  */
++static enum item_type citigo_traffic_typ(struct seg_data * data, int speed, int item_maxspeed, struct item * item) {
++    int normal;
++    if (data->speed == 0 || speed == 0)
++        return type_traffic_closed;
++    if (speed == INT_MAX)
++        return type_traffic_distortion;
++    normal = item_maxspeed;
++    if (normal == INT_MAX || normal <= 0) {
++        if (item->type == type_highway_land || item->type == type_highway_city || item->type == type_street_n_lanes)
++            normal = 120;
++        else if (item->type == type_street_4_land || item->type == type_street_3_land || item->type == type_street_2_land)
++            normal = 90;
++        else
++            normal = 50;
++    }
++    if (speed * 100 <= normal * 20)
++        return type_traffic_stationary;
++    if (speed * 100 <= normal * 45)
++        return type_traffic_queue;
++    if (speed * 100 < normal * 85)
++        return type_traffic_slow;
++    return type_traffic_distortion;
++}
++
+ static int traffic_get_item_speed(struct item * item, struct seg_data * data, int item_maxspeed) {
+     /* Speed calculated in various ways */
+     int maxspeed, speed, penalized_speed, factor_speed;
+@@ -3339,8 +3369,9 @@
+             }
+ 
+ 
+-            item = tm_add_item(map, type_traffic_distortion, s->data.item.id_hi, s->data.item.id_lo, flags, data->attrs, cs, ccnt,
+-                               this_->id);
++            item = tm_add_item(map, citigo_traffic_typ(data, speed,
++                               (s->data.flags & AF_SPEED_LIMIT) ? RSD_MAXSPEED(&s->data) : INT_MAX, &(s->data.item)),
++                               s->data.item.id_hi, s->data.item.id_lo, flags, data->attrs, cs, ccnt, this_->id);
+ 
+             tm_item_add_message_data(item, this_->id, speed, delay, data->attrs, route);
+ 
+--- a/navit/navit.c	2026-02-08 21:52:36
++++ navit/navit.c	2026-11-12 00:04:44
+@@ -53,6 +53,7 @@
+ #include "speech.h"
+ #include "sunriset.h"
+ #include "track.h"
++#include "citigo_navit.h"
+ #include "traffic.h"
+ #include "transform.h"
+ #include "util.h"
+@@ -852,6 +853,12 @@
+     } else
+         navit_zoom_out(this_, 2, NULL);
+ }
++/* citigo-navi: OSD-Knopf „Ignorieren" bei TMC-Hinweisen */
++static int navit_cmd_citigo_tmc_ignorieren(struct navit *this_, char *cmd, struct attr **in, struct attr ***out) {
++    citigo_navit_tmc_ignorieren();
++    return 0;
++}
++
+ static int navit_cmd_zoom_in(struct navit *this_, char *cmd, struct attr **in, struct attr ***out) {
+ 
+     navit_zoom_in_cursor(this_, 2);
+@@ -1425,6 +1432,7 @@
+ 
+ static struct command_table commands[] = {
+     {"zoom_in",                    command_cast(navit_cmd_zoom_in)                   },
++    {"citigo_tmc_ignorieren",      command_cast(navit_cmd_citigo_tmc_ignorieren)     },
+     {"zoom_out",                   command_cast(navit_cmd_zoom_out)                  },
+     {"zoom_to_route",              command_cast(navit_cmd_zoom_to_route)             },
+     {"say",                        command_cast(navit_cmd_say)                       },
+@@ -3305,6 +3313,8 @@
+         else
+             route_set_position(this_->route, &cursor_pc);
+     }
++    /* citigo-navi: persönliches Fahrprofil + Live-ETA (nur Summen je Straßenklasse/Zeitfenster) */
++    citigo_navit_update(tracking, this_->route, this_->vehicleprofile, nv->speed);
+     callback_list_call_attr_0(this_->attr_cbl, attr_position);
+     navit_textfile_debug_log(this_, "type=trackpoint_tracked");
+     if (this_->ready == 3) {
+@@ -3807,6 +3817,7 @@
+ 
+ void navit_destroy(struct navit *this_) {
+     dbg(lvl_debug, "enter %p", this_);
++    citigo_navit_ende();
+     GList *mapsets;
+     struct map *map;
+     struct attr attr;
+--- a/navit/CMakeLists.txt	2026-02-08 21:52:36
++++ navit/CMakeLists.txt	2026-11-12 00:09:55
+@@ -11,7 +11,7 @@
+ 	event.c file.c geom.c graphics.c gui.c item.c layout.c log.c main.c map.c maps.c
+ 	linguistics.c mapset.c maptype.c menu.c messages.c bookmarks.c navit.c navit_nls.c navigation.c osd.c param.c phrase.c plugin.c popup.c
+ 	profile.c profile_option.c projection.c roadprofile.c route.c script.c search.c speech.c start_real.c sunriset.c transform.c track.c
+-	search_houseno_interpol.c traffic.c util.c vehicle.c vehicleprofile.c xmlconfig.c )
++	search_houseno_interpol.c traffic.c citigo_lernen.c citigo_segmente.c citigo_navit.c util.c vehicle.c vehicleprofile.c xmlconfig.c )
+ 
+ if(NOT USE_PLUGINS)
+ 	list(APPEND NAVIT_SRC  ${CMAKE_CURRENT_BINARY_DIR}/builtin.c)
+--- a/CMakeLists.txt	2026-02-08 21:52:36
++++ CMakeLists.txt	2026-11-12 00:04:44
+@@ -557,6 +557,7 @@
+ add_module(speech/iphone "Default" FALSE)
+ add_module(traffic/dummy "Default" TRUE)
+ add_module(traffic/null "Default" TRUE)
++add_module(traffic/citigo_tmc "Default" TRUE)
+ add_module(traffic/traff_android "Default" FALSE)
+ add_module(vehicle/android "Default" FALSE)
+ add_module(vehicle/iphone "Default" FALSE)
+--- a/navit/citigo_navit.c	1970-01-01 01:00:00
++++ navit/citigo_navit.c	2026-11-12 00:04:44
+@@ -0,0 +1,240 @@
++/*
++ * citigo-navi: Anbindung von citigo_lernen.c an Navit.
++ * - jede Positionsmeldung: Straßenklasse + Geschwindigkeit ins Profil (nur Summen, kein Ort)
++ * - alle 10 min und beim Beenden: Profil speichern; Routengeschwindigkeiten für das aktuelle Zeitfenster setzen
++ * - Live-Korrektur der Ankunftszeit aus Fortschritt vs. Vorhersage
++ */
++#include <time.h>
++#include <string.h>
++#include <glib.h>
++#include "config.h"
++#ifdef HAVE_API_WIN32_CE
++#include <windows.h>
++#else
++#include <sys/time.h>
++#endif
++#include "debug.h"
++#include "item.h"
++#include "attr.h"
++#include "coord.h"
++#include "route.h"
++#include "track.h"
++#include "roadprofile.h"
++#include "vehicleprofile.h"
++#include "map.h"
++#include "citigo_segmente.h"
++#include "citigo_lernen.h"
++#include "citigo_navit.h"
++
++#ifdef HAVE_API_WIN32_CE
++#define CN_PFAD "\\Storage Card\\navit\\fahrprofil.dat"
++#define CN_SEG_PFAD "\\Storage Card\\navit\\abschnitte.dat"
++#define CN_GPS_ORDNER L"\\Storage Card\\citigo-log\\gps"
++#else
++#define CN_PFAD "fahrprofil.dat"
++#define CN_SEG_PFAD "abschnitte.dat"
++#endif
++#define CN_GPS_GRENZE (200ul * 1024 * 1024)   /* GPS-Mitschnitt: höchstens 200 MB, älteste Fahrten zuerst weg */
++#define CN_STEHEN_MAX 180.0                    /* länger stehen (Parkplatz, Pause) wird nicht gelernt */
++
++static struct cl_profil cn_profil;
++static struct cl_eta cn_eta;
++static int cn_geladen;
++static double cn_letzt;          /* letzte Messung (s) */
++static double cn_gespeichert;    /* letzte Speicherung (s) */
++static int cn_fenster_aktiv = -1;
++static int cn_vorgabe[CL_KLASSEN];
++static struct cs_tabelle *cn_seg;     /* ~800 KB, einmalig angelegt */
++static double cn_steht_seit;          /* Beginn der aktuellen Standzeit (s) oder 0 */
++static struct { struct map *map; unsigned int hash; } cn_karten[8];
++
++static const enum item_type cn_typen[CL_KLASSEN] = {
++    type_street_0, type_street_1_city, type_street_2_city, type_street_3_city, type_street_4_city, type_highway_city,
++    type_street_1_land, type_street_2_land, type_street_3_land, type_street_4_land, type_street_n_lanes,
++    type_highway_land, type_ramp, type_roundabout
++};
++
++static double cn_jetzt(void) {
++#ifdef HAVE_API_WIN32_CE
++    return GetTickCount() / 1000.0;
++#else
++    struct timeval tv;
++    gettimeofday(&tv, NULL);
++    return tv.tv_sec + tv.tv_usec / 1e6;
++#endif
++}
++
++static int cn_klasse(enum item_type t) {
++    int i;
++    for (i = 0; i < CL_KLASSEN; i++)
++        if (cn_typen[i] == t)
++            return i;
++    if (t == type_living_street || t == type_street_service)
++        return CL_STREET_0;
++    return CL_KEINE;
++}
++
++static int cn_fenster_jetzt(void) {
++    time_t t = time(NULL);
++    struct tm *lt = localtime(&t);
++    if (!lt || lt->tm_year + 1900 < 2024)   /* Uhr noch nicht aus GPS gestellt */
++        return -1;
++    return cl_fenster(lt->tm_wday, lt->tm_hour);
++}
++
++/* Routengeschwindigkeiten auf das aktuelle Zeitfenster setzen (wirkt bei der nächsten Routenberechnung) */
++static void cn_anwenden(struct vehicleprofile *vp, int fenster) {
++    int i;
++    for (i = 0; i < CL_KLASSEN; i++) {
++        struct roadprofile *rp = vehicleprofile_get_roadprofile(vp, cn_typen[i]);
++        if (!rp)
++            continue;
++        if (!cn_vorgabe[i])
++            cn_vorgabe[i] = rp->speed;
++        rp->speed = cl_geschwindigkeit(&cn_profil, i, fenster, cn_vorgabe[i]);
++    }
++    cn_fenster_aktiv = fenster;
++    dbg(lvl_info, "citigo-navi: Fahrprofil fuer Zeitfenster %d angewendet", fenster);
++}
++
++
++static unsigned int cn_karte(struct map *m) {
++    struct attr a;
++    int i;
++    for (i = 0; i < 8; i++)
++        if (cn_karten[i].map == m)
++            return cn_karten[i].hash;
++    for (i = 0; i < 8; i++)
++        if (!cn_karten[i].map) {
++            cn_karten[i].map = m;
++            cn_karten[i].hash = (m && map_get_attr(m, attr_data, &a, NULL) && a.u.str) ? cs_hash_text(a.u.str) : 0;
++            return cn_karten[i].hash;
++        }
++    return 0;
++}
++
++static struct cs_schluessel cn_schluessel(struct item *it) {
++    struct cs_schluessel k;
++    k.karte = cn_karte(it->map);
++    k.hi = (unsigned int)it->id_hi;
++    k.lo = (unsigned int)it->id_lo;
++    return k;
++}
++
++/* Für route.c: Geschwindigkeit eines Abschnitts, gelernt für das aktuelle Zeitfenster */
++int citigo_navit_seg_speed(struct item *it, int basis_kmh) {
++    if (!cn_seg || cn_fenster_aktiv < 0 || !it || !it->map)
++        return basis_kmh;
++    return cs_geschwindigkeit(cn_seg, cn_schluessel(it), cs_fenster(cn_fenster_aktiv), basis_kmh);
++}
++
++#ifdef HAVE_API_WIN32_CE
++/* GPS-Mitschnitt: Ordner anlegen und auf CN_GPS_GRENZE kürzen (älteste Dateien nach Schreibzeit) */
++static void cn_gps_aufraeumen(void) {
++    WIN32_FIND_DATAW fd;
++    HANDLE h;
++    static wchar_t namen[256][MAX_PATH];
++    static unsigned long groessen[256];
++    static double zeiten[256];
++    int loeschen[256], n = 0, k, i;
++    CreateDirectoryW(L"\\Storage Card\\citigo-log", NULL);
++    CreateDirectoryW(CN_GPS_ORDNER, NULL);
++    h = FindFirstFileW(CN_GPS_ORDNER L"\\*.gpx", &fd);
++    if (h == INVALID_HANDLE_VALUE)
++        return;
++    do {
++        if (n >= 256)
++            break;
++        wcsncpy(namen[n], fd.cFileName, MAX_PATH - 1);
++        namen[n][MAX_PATH - 1] = 0;
++        groessen[n] = fd.nFileSizeLow;
++        zeiten[n] = (double)fd.ftLastWriteTime.dwHighDateTime * 4294967296.0 + fd.ftLastWriteTime.dwLowDateTime;
++        n++;
++    } while (FindNextFileW(h, &fd));
++    FindClose(h);
++    k = cs_rotation(groessen, zeiten, n, CN_GPS_GRENZE, loeschen);
++    for (i = 0; i < k; i++) {
++        wchar_t pfad[MAX_PATH * 2];
++        wcscpy(pfad, CN_GPS_ORDNER L"\\");
++        wcscat(pfad, namen[loeschen[i]]);
++        DeleteFileW(pfad);
++    }
++    if (k)
++        dbg(lvl_info, "citigo-navi: %d alte GPS-Dateien geloescht", k);
++}
++#else
++static void cn_gps_aufraeumen(void) {
++}
++#endif
++
++void citigo_navit_update(struct tracking *tr, struct route *route, struct vehicleprofile *vp, double speed_kmh) {
++    double t = cn_jetzt();
++    int fenster = cn_fenster_jetzt();
++    struct item *it;
++    struct attr a;
++
++    if (!cn_geladen) {
++        if (!cl_laden(&cn_profil, CN_PFAD))
++            cl_init(&cn_profil);
++        cl_eta_reset(&cn_eta);
++        cn_seg = g_new0(struct cs_tabelle, 1);
++        if (cn_seg && !cs_laden(cn_seg, CN_SEG_PFAD))
++            cs_init(cn_seg);
++        cn_gps_aufraeumen();
++        cn_geladen = 1;
++        cn_letzt = t;
++        cn_gespeichert = t;
++    }
++
++    /* Standzeit: kurze Stopps (Ampel, Stau) zählen, langes Stehen (Parkplatz) nicht */
++    if (speed_kmh < 2.0) {
++        if (!cn_steht_seit)
++            cn_steht_seit = t;
++    } else
++        cn_steht_seit = 0;
++
++    if (fenster >= 0 && !(cn_steht_seit && t - cn_steht_seit > CN_STEHEN_MAX)) {
++        if (tr && (it = tracking_get_current_item(tr))) {
++            cl_messung(&cn_profil, cn_klasse(it->type), fenster, speed_kmh, t - cn_letzt);
++            if (cn_seg && cn_klasse(it->type) != CL_KEINE)
++                cs_messung(cn_seg, cn_schluessel(it), cs_fenster(fenster), speed_kmh, t - cn_letzt);
++        }
++    }
++    if (fenster >= 0 && vp && fenster != cn_fenster_aktiv)
++        cn_anwenden(vp, fenster);
++    cn_letzt = t;
++
++    if (route && route_get_attr(route, attr_destination_time, &a, NULL))
++        cl_eta_update(&cn_eta, t, a.u.num / 10.0);
++    else
++        cl_eta_reset(&cn_eta);
++
++    if (t - cn_gespeichert > 600) {
++        cl_speichern(&cn_profil, CN_PFAD);
++        if (cn_seg)
++            cs_speichern(cn_seg, CN_SEG_PFAD);
++        cn_gespeichert = t;
++    }
++}
++
++void citigo_navit_ende(void) {
++    if (cn_geladen) {
++        cl_speichern(&cn_profil, CN_PFAD);
++        if (cn_seg)
++            cs_speichern(cn_seg, CN_SEG_PFAD);
++    }
++}
++
++double citigo_navit_eta_faktor(void) {
++    return cl_eta_faktor(&cn_eta);
++}
++
++/* Befehl „Stau ignorieren" (OSD-Knopf) -> TMC-Modul */
++static void (*cn_tmc_ignorieren)(void);
++void citigo_navit_tmc_ignorieren_setzen(void (*f)(void)) {
++    cn_tmc_ignorieren = f;
++}
++void citigo_navit_tmc_ignorieren(void) {
++    if (cn_tmc_ignorieren)
++        cn_tmc_ignorieren();
++}
+--- a/navit/citigo_navit.h	1970-01-01 01:00:00
++++ navit/citigo_navit.h	2026-11-12 00:04:44
+@@ -0,0 +1,13 @@
++#ifndef CITIGO_NAVIT_H
++#define CITIGO_NAVIT_H
++struct tracking;
++struct route;
++struct vehicleprofile;
++void citigo_navit_update(struct tracking *tr, struct route *route, struct vehicleprofile *vp, double speed_kmh);
++void citigo_navit_ende(void);
++double citigo_navit_eta_faktor(void);
++struct item;
++int citigo_navit_seg_speed(struct item *it, int basis_kmh);
++void citigo_navit_tmc_ignorieren_setzen(void (*f)(void));
++void citigo_navit_tmc_ignorieren(void);
++#endif
+--- a/navit/citigo_tmc.c	1970-01-01 01:00:00
++++ navit/citigo_tmc.c	2026-11-11 23:55:07
+@@ -0,0 +1,71 @@
++/* citigo-navi: RDS-TMC-Dekoder, siehe citigo_tmc.h */
++#include <string.h>
++#include "citigo_tmc.h"
++
++#define TMC_WIEDERHOLUNG_S 60.0
++
++void tmc_init(struct tmc *t) {
++    memset(t, 0, sizeof(*t));
++    t->ltn = -1;
++}
++
++static int tmc_neu(struct tmc *t, unsigned int schluessel, double jetzt) {
++    int i;
++    for (i = 0; i < TMC_SPEICHER; i++)
++        if (t->zuletzt[i].schluessel == schluessel && t->zuletzt[i].zeit > 0
++            && jetzt - t->zuletzt[i].zeit < TMC_WIEDERHOLUNG_S) {
++            t->zuletzt[i].zeit = jetzt;
++            return 0;
++        }
++    t->zuletzt[t->pos].schluessel = schluessel;
++    t->zuletzt[t->pos].zeit = jetzt;
++    t->pos = (t->pos + 1) % TMC_SPEICHER;
++    return 1;
++}
++
++int tmc_gruppe(struct tmc *t, unsigned int a, unsigned int b, unsigned int c, unsigned int d, double jetzt,
++               struct tmc_meldung *m) {
++    unsigned int typ = (b >> 12) & 0xf, version_b = (b >> 11) & 1;
++    a &= 0xffff; b &= 0xffff; c &= 0xffff; d &= 0xffff;
++    t->gruppen++;
++
++    /* 3A: Open Data Application - Kennung des TMC-Dienstes */
++    if (typ == 3 && !version_b) {
++        if ((d == 0xcd46 || d == 0xcd47) && ((c >> 14) & 3) == 0) {   /* Variante 0 */
++            t->ltn = (int)((c >> 6) & 0x3f);
++            t->pi = a;
++        }
++        return 0;
++    }
++    if (typ != 8 || version_b)
++        return 0;
++    t->tmc_gruppen++;
++    if ((b >> 4) & 1)            /* T=1: Abstimm-/Senderinformation, keine Verkehrsmeldung */
++        return 0;
++
++    memset(m, 0, sizeof(*m));
++    m->pi = a;
++    m->ltn = t->ltn;
++    m->ort = d;
++    if ((b >> 3) & 1) {          /* F=1: Einzelgruppen-Meldung */
++        m->dauer = (int)(b & 7);
++        m->umleitung = (int)((c >> 15) & 1);
++        m->mehrgruppe = 0;
++    } else {                     /* Mehrgruppen-Meldung: nur die erste Gruppe (Bit 15 in C gesetzt) */
++        if (!((c >> 15) & 1))
++            return 0;
++        m->dauer = -1;
++        m->umleitung = 0;
++        m->mehrgruppe = 1;
++    }
++    m->richtung = (int)((c >> 14) & 1);
++    m->ausdehnung = (int)((c >> 11) & 7);
++    m->ereignis = c & 0x7ff;
++    if (m->ereignis == 0)
++        return 0;
++    if (!tmc_neu(t, (m->ereignis << 21) ^ ((unsigned int)m->richtung << 20) ^ (m->ort << 2) ^ (unsigned int)m->ausdehnung,
++                 jetzt))
++        return 0;
++    t->meldungen++;
++    return 1;
++}
+--- a/navit/citigo_tmc.h	1970-01-01 01:00:00
++++ navit/citigo_tmc.h	2026-11-11 23:55:07
+@@ -0,0 +1,39 @@
++/*
++ * citigo-navi: RDS-TMC-Dekoder (ALERT-C, ISO 14819-1), reine Logik.
++ * Eingang: RDS-Gruppen (4 Blöcke). Ausgang: TMC-Meldungen (Ereignis, Ort, Richtung, Ausdehnung, Dauer).
++ * - Gruppe 3A mit AID 0xCD46/0xCD47 liefert Tabellennummer (LTN) und Sender-Kennung
++ * - Gruppe 8A: Einzel- und Mehrgruppen-Meldungen (bei Mehrgruppen wird die erste Gruppe ausgewertet,
++ *   Zusatzinformationen der Folgegruppen werden übersprungen)
++ * - Wiederholungen (TMC sendet jede Meldung mehrfach) werden 60 s lang unterdrückt
++ */
++#ifndef CITIGO_TMC_H
++#define CITIGO_TMC_H
++
++struct tmc_meldung {
++    unsigned int pi;          /* Sender (Programmkennung) */
++    int ltn;                  /* Location Table Number, Deutschland = 1; -1 unbekannt */
++    unsigned int ereignis;    /* Event-Code (ECL), 11 bit */
++    unsigned int ort;         /* Location-Code (LCL), 16 bit */
++    int richtung;             /* 0 = positive Richtung, 1 = negative Richtung */
++    int ausdehnung;           /* Anzahl Punkte (0..7) in Gegenrichtung des Verkehrs */
++    int dauer;                /* Dauer-/Persistenzcode 0..7 (Einzelgruppe), sonst -1 */
++    int umleitung;            /* Umleitungsempfehlung */
++    int mehrgruppe;
++};
++
++#define TMC_SPEICHER 64
++
++struct tmc {
++    int ltn;
++    unsigned int pi;
++    struct { unsigned int schluessel; double zeit; } zuletzt[TMC_SPEICHER];
++    int pos;
++    unsigned long gruppen, tmc_gruppen, meldungen;
++};
++
++void tmc_init(struct tmc *t);
++/* Gibt 1 zurück und füllt *m, wenn die Gruppe eine neue (nicht wiederholte) Meldung enthält. */
++int tmc_gruppe(struct tmc *t, unsigned int a, unsigned int b, unsigned int c, unsigned int d, double jetzt_s,
++               struct tmc_meldung *m);
++
++#endif
+--- a/navit/traffic/citigo_tmc/traffic_citigo_tmc.c	1970-01-01 01:00:00
++++ navit/traffic/citigo_tmc/traffic_citigo_tmc.c	2026-11-12 00:12:08
+@@ -0,0 +1,463 @@
++/*
++ * citigo-navi: TMC-Verkehrsmeldungen über den UKW-Empfänger des Navis (offline, ohne Handy).
++ *
++ * Quelle der RDS-Gruppen:
++ *   - Windows CE: TmcHal.dll (Si4703), gestartet wie Navigon: Config(NULL,"COM6:",38400,3,16,0,0.0), Start()
++ *   - sonst / zum Testen: Mitschnitt-Datei (Attribut source="..."), Zeilen "<ms> A B C D"
++ * Dekoder: ../../citigo_tmc.c, Orte: BASt-LCL (tmc_de.bin, scripts/lcl-umwandeln.py),
++ * Ereignisse: BASt-ECL (citigo_ecl.h, scripts/ecl-umwandeln.py). Beide CC BY 4.0, Quelle: BASt.
++ *
++ * Konfiguration in navit.xml:
++ *   <traffic type="citigo_tmc" data="\Storage Card\navit\tmc_de.bin"/>           (Gerät)
++ *   <traffic type="citigo_tmc" data="tmc_de.bin" source="rds_0.txt"/>             (Test)
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <glib.h>
++#include "config.h"
++#ifdef HAVE_API_WIN32_CE
++#include <windows.h>
++#endif
++#include "debug.h"
++#include "item.h"
++#include "attr.h"
++#include "coord.h"
++#include "xmlconfig.h"
++#include "navit.h"
++#include "route.h"
++#include "traffic.h"
++#include "plugin.h"
++#include "../../citigo_tmc.h"
++#include "../../citigo_navit.h"
++#include "citigo_ecl.h"
++
++#define LCL_MAGIC "CLCL1"
++#define RING 1024
++#define MAX_AKTIV 256
++#define MAX_IGNORIERT 64
++#define MAX_HINWEIS 8
++
++struct lcl_punkt {
++    unsigned short lcd, neg, pos, typ;
++    int lat, lon;
++    unsigned int text;
++};
++
++struct aktiv {
++    char id[48];
++    unsigned short ort;
++    unsigned char richtung, ausdehnung;
++    time_t ablauf;
++};
++
++struct traffic_priv {
++    struct navit *nav;
++    struct tmc dec;
++    unsigned char *lcl_daten;
++    const struct lcl_punkt *punkte;
++    int punkte_n;
++    const char *namen;
++    unsigned int ring[RING][4];
++    volatile long lesen, schreiben;
++    struct aktiv aktiv[MAX_AKTIV];
++    struct { char id[48]; time_t bis; } ignoriert[MAX_IGNORIERT];
++    char hinweis_ids[MAX_HINWEIS][48];
++    int hinweis_n;
++    int ignorieren_angefordert;
++    FILE *wiedergabe;
++    FILE *mitschnitt;          /* Rohdaten zur Kontrolle, nur SD-Karte, max. 5 MB je Start */
++    long mitschnitt_bytes;
++    int empfaenger_ok;
++};
++
++static struct traffic_priv *cn_tmc;   /* für den Befehl „Stau ignorieren" */
++
++/* ---------- Eingangspuffer (Rückruf-Thread schreibt, Navit-Thread liest) ---------- */
++
++static void ring_rein(struct traffic_priv *p, unsigned int a, unsigned int b, unsigned int c, unsigned int d) {
++    long s = p->schreiben, n = (s + 1) % RING;
++    if (n == p->lesen)
++        return;                       /* voll: Gruppe verwerfen, kommt ohnehin wiederholt */
++    p->ring[s][0] = a; p->ring[s][1] = b; p->ring[s][2] = c; p->ring[s][3] = d;
++#ifdef HAVE_API_WIN32_CE
++    InterlockedExchange((LONG *)&p->schreiben, n);
++#else
++    p->schreiben = n;
++#endif
++}
++
++#ifdef HAVE_API_WIN32_CE
++typedef unsigned long (*f_void)(void);
++typedef unsigned long (*f_config)(HWND, char *, unsigned long, unsigned long, unsigned int, unsigned int, double);
++typedef void (*rds_cb)(HWND, unsigned int *, unsigned int *, unsigned int *, unsigned int *);
++typedef unsigned long (*f_maprds)(rds_cb);
++
++static void rds_rueckruf(HWND h, unsigned int *a, unsigned int *b, unsigned int *c, unsigned int *d) {
++    if (cn_tmc && a && b && c && d)
++        ring_rein(cn_tmc, *a & 0xffff, *b & 0xffff, *c & 0xffff, *d & 0xffff);
++}
++
++static int empfaenger_start(void) {
++    HMODULE dll = LoadLibraryW(L"\\My Flash Disk\\NAVIGON\\TmcHal.dll");
++    f_void load, start;
++    f_config config;
++    f_maprds maprds;
++    if (!dll) {
++        dbg(lvl_error, "citigo_tmc: TmcHal.dll fehlt");
++        return 0;
++    }
++    load = (f_void)GetProcAddressW(dll, L"?AmarylloDyn_LoadKernelDriver@@YAKXZ");
++    config = (f_config)GetProcAddressW(dll, L"?AmarylloDyn_Config@@YAKPAUHWND__@@PADKKIID@Z");
++    start = (f_void)GetProcAddressW(dll, L"?AmarylloDyn_Start@@YAKXZ");
++    maprds = (f_maprds)GetProcAddressW(dll, L"?AmarylloDyn_MapRawRDSUpdated@@YAKP6AXPAUHWND__@@PAI111@Z@Z");
++    if (!config || !start || !maprds) {
++        dbg(lvl_error, "citigo_tmc: TmcHal-Funktionen fehlen");
++        return 0;
++    }
++    if (load)
++        load();
++    maprds(rds_rueckruf);
++    if (!config(NULL, "COM6:", 0x9600, 3, 0x10, 0, 0.0) || !start()) {
++        dbg(lvl_error, "citigo_tmc: Empfänger startet nicht");
++        return 0;
++    }
++    return 1;
++}
++#endif
++
++/* ---------- Ortstabelle ---------- */
++
++static int lcl_laden(struct traffic_priv *p, const char *pfad) {
++    FILE *f = fopen(pfad, "rb");
++    long n;
++    unsigned int anzahl, namen_off;
++    if (!f)
++        return 0;
++    fseek(f, 0, SEEK_END);
++    n = ftell(f);
++    fseek(f, 0, SEEK_SET);
++    if (n < 16 || n > 8 * 1024 * 1024) {
++        fclose(f);
++        return 0;
++    }
++    p->lcl_daten = g_malloc(n + 1);
++    if (fread(p->lcl_daten, 1, n, f) != (size_t)n || memcmp(p->lcl_daten, LCL_MAGIC, 5)) {
++        fclose(f);
++        g_free(p->lcl_daten);
++        p->lcl_daten = NULL;
++        return 0;
++    }
++    fclose(f);
++    p->lcl_daten[n] = 0;
++    memcpy(&anzahl, p->lcl_daten + 8, 4);
++    memcpy(&namen_off, p->lcl_daten + 12, 4);
++    if (16 + (long)anzahl * 20 > n || namen_off > (unsigned long)n) {
++        g_free(p->lcl_daten);
++        p->lcl_daten = NULL;
++        return 0;
++    }
++    p->punkte = (const struct lcl_punkt *)(p->lcl_daten + 16);
++    p->punkte_n = (int)anzahl;
++    p->namen = (const char *)(p->lcl_daten + namen_off);
++    return 1;
++}
++
++static const struct lcl_punkt *lcl_finde(struct traffic_priv *p, unsigned int lcd) {
++    int lo = 0, hi = p->punkte_n - 1;
++    while (lo <= hi) {
++        int m = (lo + hi) / 2;
++        if (p->punkte[m].lcd == lcd)
++            return &p->punkte[m];
++        if (p->punkte[m].lcd < lcd)
++            lo = m + 1;
++        else
++            hi = m - 1;
++    }
++    return NULL;
++}
++
++/* Text "<Straße>|<Name>" aufteilen */
++static void lcl_text(struct traffic_priv *p, const struct lcl_punkt *pt, char *strasse, int sl, char *name, int nl) {
++    const char *t = p->namen + pt->text, *bar = strchr(t, '|');
++    int a = bar ? (int)(bar - t) : 0;
++    if (a >= sl)
++        a = sl - 1;
++    memcpy(strasse, t, a);
++    strasse[a] = 0;
++    g_strlcpy(name, bar ? bar + 1 : t, nl);
++}
++
++static const struct citigo_ecl *ecl_finde(unsigned int code) {
++    int lo = 0, hi = (int)(sizeof(citigo_ecl_tabelle) / sizeof(citigo_ecl_tabelle[0])) - 1;
++    while (lo <= hi) {
++        int m = (lo + hi) / 2;
++        if (citigo_ecl_tabelle[m].code == code)
++            return &citigo_ecl_tabelle[m];
++        if (citigo_ecl_tabelle[m].code < code)
++            lo = m + 1;
++        else
++            hi = m - 1;
++    }
++    return NULL;
++}
++
++/* ALERT-C: Ausdehnung zählt entgegen der Fahrtrichtung (Richtung 0 = positive Richtung -> negative Nachbarn) */
++static const struct lcl_punkt *lcl_ende(struct traffic_priv *p, const struct lcl_punkt *start, int richtung, int schritte) {
++    const struct lcl_punkt *q = start;
++    while (schritte-- > 0) {
++        unsigned int nb = richtung ? q->pos : q->neg;
++        const struct lcl_punkt *n = nb ? lcl_finde(p, nb) : NULL;
++        if (!n)
++            break;
++        q = n;
++    }
++    return q;
++}
++
++static struct traffic_point *punkt(struct traffic_priv *p, const struct lcl_punkt *pt) {
++    char strasse[32], name[96], id[16];
++    lcl_text(p, pt, strasse, sizeof(strasse), name, sizeof(name));
++    sprintf(id, "%u", pt->lcd);
++    return traffic_point_new(pt->lon / 100000.0f, pt->lat / 100000.0f, name, NULL, id);
++}
++
++static struct traffic_location *ort_bauen(struct traffic_priv *p, unsigned int ort, int richtung, int ausdehnung,
++        char *strasse_aus, int sl, char *name_aus, int nl) {
++    const struct lcl_punkt *a = lcl_finde(p, ort), *e;
++    char strasse[32], name[96];
++    enum item_type typ;
++    if (!a)
++        return NULL;
++    lcl_text(p, a, strasse, sizeof(strasse), name, sizeof(name));
++    if (strasse_aus)
++        g_strlcpy(strasse_aus, strasse, sl);
++    if (name_aus)
++        g_strlcpy(name_aus, name, nl);
++    typ = strasse[0] == 'A' ? type_highway_land : strasse[0] == 'B' ? type_street_4_land : type_street_3_land;
++    e = lcl_ende(p, a, richtung, ausdehnung);
++    if (e == a)
++        return traffic_location_new(punkt(p, a), NULL, NULL, NULL, NULL, NULL, NULL, location_dir_one,
++                                    location_fuzziness_low_res, location_ramps_none, typ, NULL,
++                                    strasse[0] ? strasse : NULL, "58:1", richtung ? -1 : 1);
++    return traffic_location_new(NULL, punkt(p, e), punkt(p, a), NULL, NULL, NULL, NULL, location_dir_one,
++                                location_fuzziness_low_res, location_ramps_none, typ, NULL,
++                                strasse[0] ? strasse : NULL, "58:1", richtung ? -1 : 1);
++}
++
++/* Gültigkeit aus dem Dauercode (ALERT-C, dynamische Ereignisse) */
++static time_t ablauf(int dauer, time_t jetzt) {
++    static const int min[8] = {15, 15, 30, 60, 120, 180, 240, 0};
++    struct tm *lt;
++    if (dauer < 0)
++        return jetzt + 60 * 60;
++    if (dauer == 7) {               /* Rest des Tages */
++        lt = localtime(&jetzt);
++        return lt ? jetzt + (23 - lt->tm_hour) * 3600 + (59 - lt->tm_min) * 60 : jetzt + 3600;
++    }
++    return jetzt + min[dauer] * 60;
++}
++
++static int ist_ignoriert(struct traffic_priv *p, const char *id, time_t jetzt) {
++    int i;
++    for (i = 0; i < MAX_IGNORIERT; i++)
++        if (p->ignoriert[i].bis > jetzt && !strcmp(p->ignoriert[i].id, id))
++            return 1;
++    return 0;
++}
++
++static void aktiv_merken(struct traffic_priv *p, const char *id, unsigned int ort, int richtung, int ausdehnung, time_t bis) {
++    int i, frei = -1, aeltester = 0;
++    for (i = 0; i < MAX_AKTIV; i++) {
++        if (!strcmp(p->aktiv[i].id, id)) {
++            frei = i;
++            break;
++        }
++        if (frei < 0 && !p->aktiv[i].id[0])
++            frei = i;
++        if (p->aktiv[i].ablauf < p->aktiv[aeltester].ablauf)
++            aeltester = i;
++    }
++    if (frei < 0)
++        frei = aeltester;
++    g_strlcpy(p->aktiv[frei].id, id, sizeof(p->aktiv[frei].id));
++    p->aktiv[frei].ort = (unsigned short)ort;
++    p->aktiv[frei].richtung = (unsigned char)richtung;
++    p->aktiv[frei].ausdehnung = (unsigned char)ausdehnung;
++    p->aktiv[frei].ablauf = bis;
++}
++
++static int route_aktiv(struct traffic_priv *p) {
++    struct attr a;
++    struct route *r = p->nav ? navit_get_route(p->nav) : NULL;
++    return r && route_get_attr(r, attr_route_status, &a, NULL) && (a.u.num & route_status_destination_set);
++}
++
++/* Liste wachsen lassen (NULL-terminiert) */
++static void anhaengen(struct traffic_message ***liste, int *n, struct traffic_message *m) {
++    if (!m)
++        return;
++    *liste = g_renew(struct traffic_message *, *liste, *n + 2);
++    (*liste)[(*n)++] = m;
++    (*liste)[*n] = NULL;
++}
++
++static void verarbeite(struct traffic_priv *p, struct tmc_meldung *m, time_t jetzt, struct traffic_message ***liste, int *n) {
++    const struct citigo_ecl *e;
++    struct traffic_location *loc;
++    char id[48], strasse[32], name[96];
++    int i;
++    if (m->ltn != 1)                         /* nur deutsche Ortstabelle */
++        return;
++    e = ecl_finde(m->ereignis);
++    if (!e)
++        return;
++    if (e->aufhebung) {                      /* Aufhebung: alle Meldungen an diesem Ort/Richtung löschen */
++        for (i = 0; i < MAX_AKTIV; i++)
++            if (p->aktiv[i].id[0] && p->aktiv[i].ort == m->ort && p->aktiv[i].richtung == m->richtung) {
++                loc = ort_bauen(p, p->aktiv[i].ort, p->aktiv[i].richtung, p->aktiv[i].ausdehnung, NULL, 0, NULL, 0);
++                if (loc)
++                    anhaengen(liste, n, traffic_message_new_cancellation(p->aktiv[i].id, jetzt, jetzt, jetzt + 60, loc));
++                p->aktiv[i].id[0] = 0;
++            }
++        return;
++    }
++    sprintf(id, "tmc:1:%u:%d:%d", m->ort, m->richtung, (int)e->klasse);
++    if (ist_ignoriert(p, id, jetzt))
++        return;
++    loc = ort_bauen(p, m->ort, m->richtung, m->ausdehnung, strasse, sizeof(strasse), name, sizeof(name));
++    if (!loc)
++        return;
++    anhaengen(liste, n, traffic_message_new_single_event(id, jetzt, jetzt, ablauf(m->dauer, jetzt), 0, loc,
++              e->klasse, e->typ));
++    aktiv_merken(p, id, m->ort, m->richtung, m->ausdehnung, ablauf(m->dauer, jetzt));
++
++    /* Hinweis wie bei gängigen Karten-Apps, nur bei aktiver Route und Autobahn/Bundesstraße */
++    if (route_aktiv(p) && (strasse[0] == 'A' || strasse[0] == 'B') && e->klasse != event_class_delay) {
++        char *text = g_strdup_printf("%s %s %s - Route wird angepasst", e->text, strasse, name);
++        navit_add_message(p->nav, text);
++        g_free(text);
++        if (p->hinweis_n < MAX_HINWEIS)
++            g_strlcpy(p->hinweis_ids[p->hinweis_n++], id, sizeof(p->hinweis_ids[0]));
++    }
++}
++
++/* „Ignorieren": die zuletzt angekündigten Meldungen für 1 h verwerfen und aufheben */
++static void ignorieren(struct traffic_priv *p, time_t jetzt, struct traffic_message ***liste, int *n) {
++    int i, j, k = 0;
++    for (i = 0; i < p->hinweis_n; i++) {
++        for (j = 0; j < MAX_IGNORIERT; j++)
++            if (p->ignoriert[j].bis <= jetzt) {
++                g_strlcpy(p->ignoriert[j].id, p->hinweis_ids[i], sizeof(p->ignoriert[j].id));
++                p->ignoriert[j].bis = jetzt + 3600;
++                break;
++            }
++        for (j = 0; j < MAX_AKTIV; j++)
++            if (p->aktiv[j].id[0] && !strcmp(p->aktiv[j].id, p->hinweis_ids[i])) {
++                struct traffic_location *loc = ort_bauen(p, p->aktiv[j].ort, p->aktiv[j].richtung,
++                                               p->aktiv[j].ausdehnung, NULL, 0, NULL, 0);
++                if (loc)
++                    anhaengen(liste, n, traffic_message_new_cancellation(p->aktiv[j].id, jetzt, jetzt, jetzt + 60, loc));
++                p->aktiv[j].id[0] = 0;
++                k++;
++            }
++    }
++    p->hinweis_n = 0;
++    if (k)
++        navit_add_message(p->nav, "Verkehrsmeldung ignoriert - bisherige Route");
++}
++
++static void cn_ignorieren_befehl(void) {
++    if (cn_tmc)
++        cn_tmc->ignorieren_angefordert = 1;
++}
++
++static struct traffic_message **traffic_citigo_tmc_get_messages(struct traffic_priv *p) {
++    struct traffic_message **liste = NULL;
++    int n = 0, budget = 400;
++    time_t jetzt = time(NULL);
++    struct tmc_meldung m;
++
++    if (p->wiedergabe) {             /* Testbetrieb: Mitschnitt abspielen, ~40 Gruppen je Aufruf */
++        char z[128];
++        unsigned long ms;
++        unsigned int a, b, c, d;
++        int i;
++        for (i = 0; i < 40 && fgets(z, sizeof(z), p->wiedergabe); i++)
++            if (sscanf(z, "%lu %x %x %x %x", &ms, &a, &b, &c, &d) == 5)
++                ring_rein(p, a, b, c, d);
++    }
++    if (p->ignorieren_angefordert) {
++        p->ignorieren_angefordert = 0;
++        ignorieren(p, jetzt, &liste, &n);
++    }
++    while (p->lesen != p->schreiben && budget-- > 0) {
++        long l = p->lesen;
++        if (p->mitschnitt && p->mitschnitt_bytes < 5L * 1024 * 1024) {
++            p->mitschnitt_bytes += fprintf(p->mitschnitt, "%lu %04x %04x %04x %04x\n", (unsigned long)jetzt,
++                                           p->ring[l][0], p->ring[l][1], p->ring[l][2], p->ring[l][3]);
++            if (p->mitschnitt_bytes >= 5L * 1024 * 1024) {
++                fclose(p->mitschnitt);
++                p->mitschnitt = NULL;
++            }
++        }
++        if (tmc_gruppe(&p->dec, p->ring[l][0], p->ring[l][1], p->ring[l][2], p->ring[l][3], (double)jetzt, &m))
++            verarbeite(p, &m, jetzt, &liste, &n);
++        p->lesen = (l + 1) % RING;
++    }
++    if (p->mitschnitt)
++        fflush(p->mitschnitt);
++    return liste;
++}
++
++static void traffic_citigo_tmc_destroy(struct traffic_priv *p) {
++    if (cn_tmc == p) {
++        cn_tmc = NULL;
++        citigo_navit_tmc_ignorieren_setzen(NULL);
++    }
++    if (p->wiedergabe)
++        fclose(p->wiedergabe);
++    if (p->mitschnitt)
++        fclose(p->mitschnitt);
++    g_free(p->lcl_daten);
++    g_free(p);
++}
++
++static struct traffic_methods traffic_citigo_tmc_meth = {
++    traffic_citigo_tmc_get_messages,
++    traffic_citigo_tmc_destroy,
++};
++
++static struct traffic_priv *traffic_citigo_tmc_new(struct navit *nav, struct traffic_methods *meth,
++        struct attr **attrs, struct callback_list *cbl) {
++    struct traffic_priv *p = g_new0(struct traffic_priv, 1);
++    struct attr *lcl = attr_search(attrs, attr_data), *data = attr_search(attrs, attr_source);
++    p->nav = nav;
++    tmc_init(&p->dec);
++    if (!lcl || !lcl_laden(p, lcl->u.str)) {
++        dbg(lvl_error, "citigo_tmc: Ortstabelle nicht ladbar - TMC aus");
++        *meth = traffic_citigo_tmc_meth;
++        return p;
++    }
++    cn_tmc = p;
++    citigo_navit_tmc_ignorieren_setzen(cn_ignorieren_befehl);
++    if (data && data->u.str)
++        p->wiedergabe = fopen(data->u.str, "r");
++#ifdef HAVE_API_WIN32_CE
++    if (!p->wiedergabe) {
++        CreateDirectoryW(L"\\Storage Card\\citigo-log", NULL);
++        CreateDirectoryW(L"\\Storage Card\\citigo-log\\tmc", NULL);
++        p->mitschnitt = fopen("\\Storage Card\\citigo-log\\tmc\\rds_navit.txt", "w");
++        p->empfaenger_ok = empfaenger_start();
++    }
++#endif
++    dbg(lvl_info, "citigo_tmc: %d Orte, Empfänger %s, Wiedergabe %s", p->punkte_n, p->empfaenger_ok ? "an" : "aus",
++        p->wiedergabe ? "an" : "aus");
++    *meth = traffic_citigo_tmc_meth;
++    return p;
++}
++
++void plugin_init(void) {
++    plugin_register_category_traffic("citigo_tmc", traffic_citigo_tmc_new);
++}
+--- a/navit/traffic/citigo_tmc/CMakeLists.txt	1970-01-01 01:00:00
++++ navit/traffic/citigo_tmc/CMakeLists.txt	2026-11-12 00:09:55
+@@ -0,0 +1 @@
++module_add_library(traffic_citigo_tmc traffic_citigo_tmc.c ../../citigo_tmc.c)
+--- a/navit/traffic/citigo_tmc/citigo_ecl.h	1970-01-01 01:00:00
++++ navit/traffic/citigo_tmc/citigo_ecl.h	2026-11-12 00:02:31
+@@ -0,0 +1,851 @@
++/* Erzeugt von scripts/ecl-umwandeln.py aus BASt ECL 4.01 (CC BY 4.0). Nicht von Hand ändern. */
++struct citigo_ecl { unsigned short code; enum event_class klasse; enum event_type typ; unsigned char aufhebung; const char *text; };
++static const struct citigo_ecl citigo_ecl_tabelle[] = {
++    {1, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung"},
++    {2, event_class_congestion, event_congestion_stationary_traffic, 0, "(L) stockender Verkehr, Staugefahr"},
++    {12, event_class_delay, event_delay_delay_possible, 0, "Unfall, Verkehr wird an der Unfallstelle vorbeigeführt"},
++    {16, event_class_restriction, event_restriction_closed, 0, "wegen Bergungsarbeiten gesperrt"},
++    {22, event_class_restriction, event_restriction_closed, 0, "Tank- und Rastanlage, Tankstelle geschlossen"},
++    {23, event_class_restriction, event_restriction_closed, 0, "Tank- und Rastanlage, Raststätte geschlossen"},
++    {24, event_class_restriction, event_restriction_closed, 0, "Brücke gesperrt"},
++    {25, event_class_restriction, event_restriction_closed, 0, "Tunnel gesperrt"},
++    {26, event_class_restriction, event_restriction_closed, 0, "Brücke blockiert"},
++    {27, event_class_restriction, event_restriction_closed, 0, "Tunnel blockiert"},
++    {28, event_class_restriction, event_restriction_closed, 0, "Straße wird mehrfach gesperrt"},
++    {36, event_class_congestion, event_congestion_cleared, 1, "Tankstelle wieder geöffnet"},
++    {37, event_class_congestion, event_congestion_cleared, 1, "Raststätte wieder geöffnet"},
++    {41, event_class_restriction, event_restriction_closed, 0, "Überholstreifen gesperrt"},
++    {42, event_class_restriction, event_restriction_closed, 0, "Überholstreifen blockiert"},
++    {51, event_class_restriction, event_restriction_closed, 0, "Baustelle, Überholstreifen gesperrt"},
++    {52, event_class_delay, event_delay_delay_possible, 0, "Arbeiten am Standstreifen"},
++    {53, event_class_delay, event_delay_delay_possible, 0, "Arbeiten auf der Notfallspur"},
++    {55, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung zu erwarten"},
++    {91, event_class_delay, event_delay_delay, 0, "Zeitverlust für PKW"},
++    {101, event_class_congestion, event_congestion_stationary_traffic, 0, "(L) Stau"},
++    {102, event_class_congestion, event_congestion_stationary_traffic, 0, "1 km Stau"},
++    {103, event_class_congestion, event_congestion_stationary_traffic, 0, "2 km Stau"},
++    {104, event_class_congestion, event_congestion_stationary_traffic, 0, "4 km Stau"},
++    {105, event_class_congestion, event_congestion_stationary_traffic, 0, "6 km Stau"},
++    {106, event_class_congestion, event_congestion_stationary_traffic, 0, "10 km Stau"},
++    {107, event_class_congestion, event_congestion_stationary_traffic, 0, "Stau zu erwarten"},
++    {108, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr"},
++    {109, event_class_congestion, event_congestion_queue, 0, "1 km stockender Verkehr"},
++    {110, event_class_congestion, event_congestion_queue, 0, "2 km stockender Verkehr"},
++    {111, event_class_congestion, event_congestion_queue, 0, "4 km stockender Verkehr"},
++    {112, event_class_congestion, event_congestion_queue, 0, "6 km stockender Verkehr"},
++    {113, event_class_congestion, event_congestion_queue, 0, "10 km stockender Verkehr"},
++    {114, event_class_congestion, event_congestion_queue, 0, "stockender Verkehr zu erwarten"},
++    {115, event_class_congestion, event_congestion_slow_traffic, 0, "(L) dichter Verkehr"},
++    {116, event_class_congestion, event_congestion_slow_traffic, 0, "1 km dichter Verkehr"},
++    {117, event_class_congestion, event_congestion_slow_traffic, 0, "2 km dichter Verkehr"},
++    {118, event_class_congestion, event_congestion_slow_traffic, 0, "4 km dichter Verkehr"},
++    {119, event_class_congestion, event_congestion_slow_traffic, 0, "6 km dichter Verkehr"},
++    {120, event_class_congestion, event_congestion_slow_traffic, 0, "10 km dichter Verkehr"},
++    {121, event_class_congestion, event_congestion_slow_traffic, 0, "dichter Verkehr zu erwarten"},
++    {122, event_class_congestion, event_congestion_heavy_traffic, 0, "(L) reger Verkehr"},
++    {123, event_class_congestion, event_congestion_heavy_traffic, 0, "reger Verkehr zu erwarten"},
++    {124, event_class_congestion, event_congestion_cleared, 1, "störungsfreier Verkehr"},
++    {126, event_class_congestion, event_congestion_cleared, 1, "Meldungen über Störungen liegen nicht vor"},
++    {127, event_class_congestion, event_congestion_cleared, 1, "die gemeldete Verkehrsstörung besteht nicht mehr"},
++    {129, event_class_congestion, event_congestion_stationary_traffic, 0, "3 km Stau"},
++    {130, event_class_congestion, event_congestion_stationary_traffic, 0, "Staugefahr"},
++    {131, event_class_congestion, event_congestion_queue, 0, "3 km stockender Verkehr"},
++    {132, event_class_congestion, event_congestion_queue, 0, "Gefahr von stockendem Verkehr"},
++    {133, event_class_congestion, event_congestion_long_queue, 0, "lange Staus"},
++    {134, event_class_congestion, event_congestion_slow_traffic, 0, "3 km dichter Verkehr"},
++    {138, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr, vorsichtig an das Stauende heranfahr"},
++    {139, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr, Stauende liegt im Kurvenbereich"},
++    {140, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr, Stauende liegt hinter einer Kuppe"},
++    {141, event_class_congestion, event_congestion_cleared, 1, "alle Unfallstellen geräumt, keine Verkehrsbehinderung mehr"},
++    {200, event_class_delay, event_delay_delay, 0, "Unfall mit mehreren Fahrzeugen, Zeitverlust"},
++    {201, event_class_delay, event_delay_delay_possible, 0, "Unfall"},
++    {202, event_class_delay, event_delay_delay_possible, 0, "schwerer Unfall"},
++    {203, event_class_delay, event_delay_delay_possible, 0, "Unfall mit mehreren Fahrzeugen"},
++    {204, event_class_delay, event_delay_delay_possible, 0, "Unfall mit LKW"},
++    {205, event_class_delay, event_delay_delay_possible, 0, "Unfall mit Gefahrguttransporter"},
++    {206, event_class_delay, event_delay_delay_possible, 0, "Unfall, Gefahr durch auslaufenden Kraftstoff"},
++    {207, event_class_delay, event_delay_delay_possible, 0, "Unfall, Gefahr durch auslaufende Chemikalien"},
++    {208, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle"},
++    {209, event_class_delay, event_delay_delay_possible, 0, "Unfall in der Gegenrichtung"},
++    {211, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch defektes Fahrzeug"},
++    {212, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch defekten LKW"},
++    {215, event_class_congestion, event_congestion_stationary_traffic, 0, "Unfall, (L) Stau"},
++    {216, event_class_congestion, event_congestion_stationary_traffic, 0, "Unfall, 1 km Stau"},
++    {217, event_class_congestion, event_congestion_stationary_traffic, 0, "Unfall, 2 km Stau"},
++    {218, event_class_congestion, event_congestion_stationary_traffic, 0, "Unfall, 4 km Stau"},
++    {219, event_class_congestion, event_congestion_stationary_traffic, 0, "Unfall, 6 km Stau"},
++    {220, event_class_congestion, event_congestion_stationary_traffic, 0, "Unfall, 10 km Stau"},
++    {221, event_class_congestion, event_congestion_stationary_traffic, 0, "Unfall, Staugefahr"},
++    {222, event_class_congestion, event_congestion_queue, 0, "Unfall, (L) stockender Verkehr"},
++    {223, event_class_congestion, event_congestion_queue, 0, "Unfall, 1 km stockender Verkehr"},
++    {224, event_class_congestion, event_congestion_queue, 0, "Unfall, 2 km stockender Verkehr"},
++    {225, event_class_congestion, event_congestion_queue, 0, "Unfall, 4 km stockender Verkehr"},
++    {226, event_class_congestion, event_congestion_queue, 0, "Unfall, 6 km stockender Verkehr"},
++    {227, event_class_congestion, event_congestion_queue, 0, "Unfall, 10 km stockender Verkehr"},
++    {228, event_class_congestion, event_congestion_queue, 0, "Unfall, Gefahr von stockendem Verkehr"},
++    {229, event_class_congestion, event_congestion_slow_traffic, 0, "Unfall, (L) dichter Verkehr"},
++    {230, event_class_congestion, event_congestion_slow_traffic, 0, "Unfall, 1 km dichter Verkehr"},
++    {231, event_class_congestion, event_congestion_slow_traffic, 0, "Unfall, 2 km dichter Verkehr"},
++    {232, event_class_congestion, event_congestion_slow_traffic, 0, "Unfall, 4 km dichter Verkehr"},
++    {233, event_class_congestion, event_congestion_slow_traffic, 0, "Unfall, 6 km dichter Verkehr"},
++    {234, event_class_congestion, event_congestion_slow_traffic, 0, "Unfall, 10 km dichter Verkehr"},
++    {235, event_class_congestion, event_congestion_slow_traffic, 0, "Unfall, dichter Verkehr zu erwarten"},
++    {236, event_class_congestion, event_congestion_heavy_traffic, 0, "Unfall, (L) reger Verkehr"},
++    {237, event_class_congestion, event_congestion_heavy_traffic, 0, "Unfall, reger Verkehr zu erwarten"},
++    {238, event_class_congestion, event_congestion_cleared, 1, "Unfall, störungsfreier Verkehr"},
++    {239, event_class_delay, event_delay_delay_possible, 0, "Unfall, (L) dichter Verkehr mit zunehmender Tendenz"},
++    {240, event_class_restriction, event_restriction_closed, 0, "Unfall, Straße gesperrt"},
++    {241, event_class_restriction, event_restriction_lane_closed, 0, "Unfall, rechter Fahrstreifen blockiert"},
++    {242, event_class_restriction, event_restriction_lane_closed, 0, "Unfall, mittlerer Fahrstreifen blockiert"},
++    {243, event_class_restriction, event_restriction_lane_closed, 0, "Unfall, linker Fahrstreifen blockiert"},
++    {244, event_class_restriction, event_restriction_closed, 0, "Unfall, Standstreifen blockiert"},
++    {245, event_class_restriction, event_restriction_lane_closed, 0, "Unfall, zwei Fahrstreifen blockiert"},
++    {246, event_class_restriction, event_restriction_lane_closed, 0, "Unfall, drei Fahrstreifen blockiert"},
++    {247, event_class_delay, event_delay_delay, 0, "Unfall, Zeitverlust"},
++    {248, event_class_delay, event_delay_delay, 0, "Unfall, es ist mit Zeitverlust zu rechnen"},
++    {249, event_class_delay, event_delay_long_delay, 0, "Unfall, großer Zeitverlust"},
++    {250, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {251, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {252, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {253, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {254, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {255, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {256, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {257, event_class_congestion, event_congestion_queue, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {258, event_class_congestion, event_congestion_queue, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {259, event_class_congestion, event_congestion_queue, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {260, event_class_congestion, event_congestion_queue, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {261, event_class_congestion, event_congestion_queue, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {262, event_class_congestion, event_congestion_queue, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {263, event_class_congestion, event_congestion_queue, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {264, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {265, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {266, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {267, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {268, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {269, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {270, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {271, event_class_congestion, event_congestion_heavy_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {272, event_class_congestion, event_congestion_heavy_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {274, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {275, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch Neugierige, Zeitverlust"},
++    {276, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch Neugierige, es ist mit Zeitverlust"},
++    {277, event_class_delay, event_delay_long_delay, 0, "Verkehrsbehinderung durch Neugierige, großer Zeitverlust"},
++    {278, event_class_congestion, event_congestion_stationary_traffic, 0, "verlorene Ladung, (L) Stau"},
++    {279, event_class_congestion, event_congestion_stationary_traffic, 0, "verlorene Ladung, 1 km Stau"},
++    {280, event_class_congestion, event_congestion_stationary_traffic, 0, "verlorene Ladung, 2 km Stau"},
++    {281, event_class_congestion, event_congestion_stationary_traffic, 0, "verlorene Ladung, 4 km Stau"},
++    {282, event_class_congestion, event_congestion_stationary_traffic, 0, "verlorene Ladung, 6 km Stau"},
++    {283, event_class_congestion, event_congestion_stationary_traffic, 0, "verlorene Ladung, 10 km Stau"},
++    {284, event_class_congestion, event_congestion_stationary_traffic, 0, "verlorene Ladung, Staugefahr"},
++    {285, event_class_congestion, event_congestion_queue, 0, "verlorene Ladung, (L) stockender Verkehr"},
++    {286, event_class_congestion, event_congestion_queue, 0, "verlorene Ladung, 1 km stockender Verkehr"},
++    {287, event_class_congestion, event_congestion_queue, 0, "verlorene Ladung, 2 km stockender Verkehr"},
++    {288, event_class_congestion, event_congestion_queue, 0, "verlorene Ladung, 4 km stockender Verkehr"},
++    {289, event_class_congestion, event_congestion_queue, 0, "verlorene Ladung, 6 km stockender Verkehr"},
++    {290, event_class_congestion, event_congestion_queue, 0, "verlorene Ladung, 10 km stockender Verkehr"},
++    {291, event_class_congestion, event_congestion_queue, 0, "verlorene Ladung, Gefahr von stockendem Verkehr"},
++    {292, event_class_congestion, event_congestion_slow_traffic, 0, "verlorene Ladung, (L) dichter Verkehr"},
++    {293, event_class_congestion, event_congestion_slow_traffic, 0, "verlorene Ladung, 1 km dichter Verkehr"},
++    {294, event_class_congestion, event_congestion_slow_traffic, 0, "verlorene Ladung, 2 km dichter Verkehr"},
++    {295, event_class_congestion, event_congestion_slow_traffic, 0, "verlorene Ladung, 4 km dichter Verkehr"},
++    {296, event_class_congestion, event_congestion_slow_traffic, 0, "verlorene Ladung, 6 km dichter Verkehr"},
++    {297, event_class_congestion, event_congestion_slow_traffic, 0, "verlorene Ladung, 10 km dichter Verkehr"},
++    {298, event_class_congestion, event_congestion_slow_traffic, 0, "verlorene Ladung, dichter Verkehr zu erwarten"},
++    {299, event_class_congestion, event_congestion_heavy_traffic, 0, "verlorene Ladung, (L) reger Verkehr"},
++    {300, event_class_congestion, event_congestion_heavy_traffic, 0, "verlorene Ladung, reger Verkehr zu erwarten"},
++    {301, event_class_congestion, event_congestion_cleared, 1, "verlorene Ladung, störungsfreier Verkehr"},
++    {303, event_class_restriction, event_restriction_closed, 0, "durch verlorene Ladung blockiert"},
++    {304, event_class_restriction, event_restriction_lane_closed, 0, "verlorene Ladung, rechter Fahrstreifen blockiert"},
++    {305, event_class_restriction, event_restriction_lane_closed, 0, "verlorene Ladung, mittlerer Fahrstreifen blockiert"},
++    {306, event_class_restriction, event_restriction_lane_closed, 0, "verlorene Ladung, linker Fahrstreifen blockiert"},
++    {307, event_class_restriction, event_restriction_closed, 0, "verlorene Ladung, Standstreifen blockiert"},
++    {308, event_class_restriction, event_restriction_lane_closed, 0, "verlorene Ladung, zwei Fahrstreifen blockiert"},
++    {309, event_class_restriction, event_restriction_lane_closed, 0, "verlorene Ladung, drei Fahrstreifen blockiert"},
++    {310, event_class_delay, event_delay_delay, 0, "verlorene Ladung, Zeitverlust"},
++    {311, event_class_delay, event_delay_delay, 0, "verlorene Ladung, es ist mit Zeitverlust zu rechnen"},
++    {312, event_class_delay, event_delay_long_delay, 0, "verlorene Ladung, großer Zeitverlust"},
++    {313, event_class_congestion, event_congestion_stationary_traffic, 0, "defektes Fahrzeug, (L) Stau"},
++    {314, event_class_congestion, event_congestion_stationary_traffic, 0, "defektes Fahrzeug, Staugefahr"},
++    {315, event_class_congestion, event_congestion_queue, 0, "defektes Fahrzeug, (L) stockender Verkehr"},
++    {316, event_class_congestion, event_congestion_queue, 0, "defektes Fahrzeug, Gefahr von stockendem Verkehr"},
++    {317, event_class_congestion, event_congestion_slow_traffic, 0, "defektes Fahrzeug, (L) dichter Verkehr"},
++    {318, event_class_congestion, event_congestion_slow_traffic, 0, "defektes Fahrzeug, dichter Verkehr zu erwarten"},
++    {319, event_class_congestion, event_congestion_heavy_traffic, 0, "defektes Fahrzeug, (L) reger Verkehr"},
++    {320, event_class_congestion, event_congestion_heavy_traffic, 0, "defektes Fahrzeug, reger Verkehr zu erwarten"},
++    {321, event_class_congestion, event_congestion_cleared, 1, "defektes Fahrzeug, störungsfreier Verkehrsfluss"},
++    {322, event_class_delay, event_delay_delay_possible, 0, "defektes Fahrzeug, (L) dichter Verkehr mit zunehmender Tende"},
++    {323, event_class_restriction, event_restriction_closed, 0, "Verkehrsbehinderung durch defektes Fahrzeug, Straße blockier"},
++    {324, event_class_restriction, event_restriction_lane_closed, 0, "Verkehrsbehinderung durch defektes Fahrzeug, rechter Fahrstr"},
++    {325, event_class_restriction, event_restriction_lane_closed, 0, "Verkehrsbehinderung durch defektes Fahrzeug, mittlerer Fahrs"},
++    {326, event_class_restriction, event_restriction_lane_closed, 0, "Verkehrsbehinderung durch defektes Fahrzeug, linker Fahrstre"},
++    {327, event_class_restriction, event_restriction_closed, 0, "Verkehrsbehinderung durch defektes Fahrzeug, Standstreifen b"},
++    {328, event_class_restriction, event_restriction_lane_closed, 0, "Verkehrsbehinderung durch defektes Fahrzeug, zwei Fahrstreif"},
++    {329, event_class_restriction, event_restriction_lane_closed, 0, "Verkehrsbehinderung durch defektes Fahrzeug, drei Fahrstreif"},
++    {330, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch defektes Fahrzeug, Zeitverlust"},
++    {331, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch defektes Fahrzeug, es ist mit Zeit"},
++    {332, event_class_delay, event_delay_long_delay, 0, "Verkehrsbehinderung durch defektes Fahrzeug, großer Zeitverl"},
++    {333, event_class_congestion, event_congestion_cleared, 1, "Unfallstelle geräumt"},
++    {335, event_class_delay, event_delay_delay_possible, 0, "Unfall mit Bus"},
++    {336, event_class_delay, event_delay_delay_possible, 0, "Unfall, Gefahr durch auslaufendes Öl"},
++    {343, event_class_delay, event_delay_delay_possible, 0, "vorausgegangener Unfall"},
++    {344, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch Unfallaufnahme"},
++    {345, event_class_delay, event_delay_delay_possible, 0, "Folgeunfall"},
++    {346, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch defekten Bus"},
++    {348, event_class_congestion, event_congestion_stationary_traffic, 0, "Unfall, 3 km Stau"},
++    {349, event_class_congestion, event_congestion_queue, 0, "Unfall, 3 km stockender Verkehr"},
++    {350, event_class_congestion, event_congestion_slow_traffic, 0, "Unfall, 3 km dichter Verkehr"},
++    {351, event_class_delay, event_delay_delay_possible, 0, "Unfall im Baustellenbereich"},
++    {352, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {353, event_class_congestion, event_congestion_queue, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {354, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {355, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch Neugierige an einer Unfallstelle, "},
++    {356, event_class_congestion, event_congestion_stationary_traffic, 0, "verlorene Ladung, 3 km Stau"},
++    {357, event_class_congestion, event_congestion_queue, 0, "verlorene Ladung, 3 km stockender Verkehr"},
++    {358, event_class_congestion, event_congestion_slow_traffic, 0, "verlorene Ladung, 3 km dichter Verkehr"},
++    {360, event_class_congestion, event_congestion_stationary_traffic, 0, "umgestürztes Fahrzeug, (L) Stau"},
++    {361, event_class_congestion, event_congestion_stationary_traffic, 0, "umgestürztes Fahrzeug, Staugefahr"},
++    {362, event_class_congestion, event_congestion_queue, 0, "umgestürztes Fahrzeug, (L) stockender Verkehr"},
++    {363, event_class_congestion, event_congestion_queue, 0, "umgestürztes Fahrzeug, Gefahr von stockendem Verkehr"},
++    {364, event_class_congestion, event_congestion_slow_traffic, 0, "umgestürztes Fahrzeug, (L) dichter Verkehr"},
++    {365, event_class_congestion, event_congestion_slow_traffic, 0, "umgestürztes Fahrzeug, dichter Verkehr zu erwarten"},
++    {366, event_class_congestion, event_congestion_heavy_traffic, 0, "umgestürztes Fahrzeug, (L) reger Verkehr"},
++    {367, event_class_congestion, event_congestion_heavy_traffic, 0, "umgestürztes Fahrzeug, reger Verkehr zu erwarten"},
++    {369, event_class_restriction, event_restriction_closed, 0, "durch umgestürztes Fahrzeug blockiert"},
++    {370, event_class_restriction, event_restriction_lane_closed, 0, "umgestürztes Fahrzeug, rechter Fahrstreifen blockiert"},
++    {371, event_class_restriction, event_restriction_lane_closed, 0, "umgestürztes Fahrzeug, mittlerer Fahrstreifen blockiert"},
++    {372, event_class_restriction, event_restriction_lane_closed, 0, "umgestürztes Fahrzeug, linker Fahrstreifen blockiert"},
++    {373, event_class_restriction, event_restriction_lane_closed, 0, "umgestürztes Fahrzeug, zwei Fahrstreifen blockiert"},
++    {374, event_class_restriction, event_restriction_lane_closed, 0, "umgestürztes Fahrzeug, drei Fahrstreifen blockiert"},
++    {375, event_class_delay, event_delay_delay, 0, "umgestürztes Fahrzeug, Zeitverlust"},
++    {376, event_class_delay, event_delay_delay, 0, "umgestürztes Fahrzeug, es ist mit Zeitverlust zu rechnen"},
++    {377, event_class_delay, event_delay_long_delay, 0, "umgestürztes Fahrzeug, großer Zeitverlust"},
++    {379, event_class_congestion, event_congestion_stationary_traffic, 0, "(L) Stau nach vorausgegangenem Unfall"},
++    {380, event_class_congestion, event_congestion_stationary_traffic, 0, "Staugefahr nach vorausgegangenem Unfall"},
++    {381, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr nach vorausgegangenem Unfall"},
++    {382, event_class_congestion, event_congestion_queue, 0, "Gefahr von stockendem Verkehr nach vorausgegangenem Unfall"},
++    {383, event_class_congestion, event_congestion_slow_traffic, 0, "(L) dichter Verkehr nach vorausgegangenem Unfall"},
++    {385, event_class_congestion, event_congestion_heavy_traffic, 0, "(L) reger Verkehr nach vorausgegangenem Unfall"},
++    {387, event_class_delay, event_delay_delay_possible, 0, "(L) dichter Verkehr mit zunehmender Tendenz nach vorausgegan"},
++    {388, event_class_delay, event_delay_delay, 0, "vorausgegangener Unfall, Zeitverlust"},
++    {390, event_class_delay, event_delay_long_delay, 0, "vorausgegangener Unfall, großer Zeitverlust"},
++    {391, event_class_delay, event_delay_delay_possible, 0, "Unfallaufnahme, Gefahr"},
++    {392, event_class_delay, event_delay_delay_possible, 0, "Folgeunfall, Gefahr"},
++    {393, event_class_delay, event_delay_delay_possible, 0, "Gefahr durch defektes Fahrzeug"},
++    {394, event_class_delay, event_delay_delay_possible, 0, "Gefahr durch defekten LKW"},
++    {395, event_class_congestion, event_congestion_cleared, 1, "Straße geräumt"},
++    {396, event_class_congestion, event_congestion_cleared, 1, "die gemeldete Störung besteht nicht mehr"},
++    {401, event_class_restriction, event_restriction_closed, 0, "gesperrt"},
++    {402, event_class_restriction, event_restriction_closed, 0, "blockiert"},
++    {403, event_class_restriction, event_restriction_closed, 0, "gesperrt für Schwerverkehr"},
++    {406, event_class_restriction, event_restriction_entry_blocked, 0, "Einfahrt gesperrt"},
++    {407, event_class_restriction, event_restriction_exit_blocked, 0, "Ausfahrt gesperrt"},
++    {408, event_class_restriction, event_restriction_ramp_closed, 0, "Anschlussstelle gesperrt"},
++    {410, event_class_congestion, event_congestion_stationary_traffic, 0, "gesperrt, (L) Stau"},
++    {411, event_class_congestion, event_congestion_stationary_traffic, 0, "gesperrt, 1 km Stau"},
++    {412, event_class_congestion, event_congestion_stationary_traffic, 0, "gesperrt, 2 km Stau"},
++    {413, event_class_congestion, event_congestion_stationary_traffic, 0, "gesperrt, 4 km Stau"},
++    {414, event_class_congestion, event_congestion_stationary_traffic, 0, "gesperrt, 6 km Stau"},
++    {415, event_class_congestion, event_congestion_stationary_traffic, 0, "gesperrt, 10 km Stau"},
++    {416, event_class_congestion, event_congestion_stationary_traffic, 0, "gesperrt, Staugefahr"},
++    {417, event_class_congestion, event_congestion_queue, 0, "gesperrt, (L) stockender Verkehr"},
++    {418, event_class_congestion, event_congestion_queue, 0, "gesperrt, 1 km stockender Verkehr"},
++    {419, event_class_congestion, event_congestion_queue, 0, "gesperrt, 2 km stockender Verkehr"},
++    {420, event_class_congestion, event_congestion_queue, 0, "gesperrt, 4 km stockender Verkehr"},
++    {421, event_class_congestion, event_congestion_queue, 0, "gesperrt, 6 km stockender Verkehr"},
++    {422, event_class_congestion, event_congestion_queue, 0, "gesperrt, 10 km stockender Verkehr"},
++    {423, event_class_congestion, event_congestion_queue, 0, "gesperrt, Gefahr von stockendem Verkehr"},
++    {424, event_class_congestion, event_congestion_slow_traffic, 0, "gesperrt, (L) dichter Verkehr"},
++    {425, event_class_congestion, event_congestion_slow_traffic, 0, "gesperrt, 1 km dichter Verkehr"},
++    {426, event_class_congestion, event_congestion_slow_traffic, 0, "gesperrt, 2 km dichter Verkehr"},
++    {427, event_class_congestion, event_congestion_slow_traffic, 0, "gesperrt, 4 km dichter Verkehr"},
++    {428, event_class_congestion, event_congestion_slow_traffic, 0, "gesperrt, 6 km dichter Verkehr"},
++    {429, event_class_congestion, event_congestion_slow_traffic, 0, "gesperrt, 10 km dichter Verkehr"},
++    {430, event_class_congestion, event_congestion_slow_traffic, 0, "gesperrt, dichter Verkehr zu erwarten"},
++    {431, event_class_congestion, event_congestion_heavy_traffic, 0, "gesperrt, (L) reger Verkehr"},
++    {432, event_class_congestion, event_congestion_heavy_traffic, 0, "gesperrt, reger Verkehr zu erwarten"},
++    {433, event_class_congestion, event_congestion_cleared, 1, "gesperrt, störungsfreier Verkehr"},
++    {434, event_class_restriction, event_restriction_closed, 0, "gesperrt, (L) dichter Verkehr mit zunehmender Tendenz"},
++    {435, event_class_restriction, event_restriction_closed, 0, "gesperrt, Zeitverlust"},
++    {436, event_class_restriction, event_restriction_closed, 0, "gesperrt, es ist mit Zeitverlust zu rechnen"},
++    {437, event_class_restriction, event_restriction_closed, 0, "gesperrt, großer Zeitverlust"},
++    {438, event_class_congestion, event_congestion_stationary_traffic, 0, "blockiert, (L) Stau"},
++    {439, event_class_congestion, event_congestion_stationary_traffic, 0, "blockiert, 1 km Stau"},
++    {440, event_class_congestion, event_congestion_stationary_traffic, 0, "blockiert, 2 km Stau"},
++    {441, event_class_congestion, event_congestion_stationary_traffic, 0, "blockiert, 4 km Stau"},
++    {442, event_class_congestion, event_congestion_stationary_traffic, 0, "blockiert, 6 km Stau"},
++    {443, event_class_congestion, event_congestion_stationary_traffic, 0, "blockiert, 10 km Stau"},
++    {444, event_class_congestion, event_congestion_stationary_traffic, 0, "blockiert, Staugefahr"},
++    {445, event_class_congestion, event_congestion_queue, 0, "blockiert, (L) stockender Verkehr"},
++    {446, event_class_congestion, event_congestion_queue, 0, "blockiert, 1 km stockender Verkehr"},
++    {447, event_class_congestion, event_congestion_queue, 0, "blockiert, 2 km stockender Verkehr"},
++    {448, event_class_congestion, event_congestion_queue, 0, "blockiert, 4 km stockender Verkehr"},
++    {449, event_class_congestion, event_congestion_queue, 0, "blockiert, 6 km stockender Verkehr"},
++    {450, event_class_congestion, event_congestion_queue, 0, "blockiert, 10 km stockender Verkehr"},
++    {451, event_class_congestion, event_congestion_queue, 0, "blockiert, Gefahr von stockendem Verkehr"},
++    {452, event_class_congestion, event_congestion_slow_traffic, 0, "blockiert, (L) dichter Verkehr"},
++    {453, event_class_congestion, event_congestion_slow_traffic, 0, "blockiert, 1 km dichter Verkehr"},
++    {454, event_class_congestion, event_congestion_slow_traffic, 0, "blockiert, 2 km dichter Verkehr"},
++    {455, event_class_congestion, event_congestion_slow_traffic, 0, "blockiert, 4 km dichter Verkehr"},
++    {456, event_class_congestion, event_congestion_slow_traffic, 0, "blockiert, 6 km dichter Verkehr"},
++    {457, event_class_congestion, event_congestion_slow_traffic, 0, "blockiert, 10 km dichter Verkehr"},
++    {458, event_class_congestion, event_congestion_slow_traffic, 0, "blockiert, dichter Verkehr zu erwarten"},
++    {459, event_class_congestion, event_congestion_heavy_traffic, 0, "blockiert, (L) reger Verkehr"},
++    {460, event_class_congestion, event_congestion_heavy_traffic, 0, "blockiert, reger Verkehr zu erwarten"},
++    {461, event_class_congestion, event_congestion_cleared, 1, "blockiert, störungsfreier Verkehr"},
++    {462, event_class_restriction, event_restriction_closed, 0, "blockiert, (L) dichter Verkehr mit zunehmender Tendenz"},
++    {463, event_class_restriction, event_restriction_closed, 0, "blockiert, Zeitverlust"},
++    {464, event_class_restriction, event_restriction_closed, 0, "blockiert, es ist mit Zeitverlust zu rechnen"},
++    {465, event_class_restriction, event_restriction_closed, 0, "blockiert, großer Zeitverlust"},
++    {466, event_class_congestion, event_congestion_cleared, 1, "Anschlussstelle wieder frei"},
++    {467, event_class_congestion, event_congestion_cleared, 1, "wieder frei"},
++    {469, event_class_restriction, event_restriction_closed, 0, "gesperrt"},
++    {470, event_class_restriction, event_restriction_closed, 0, "blockiert"},
++    {471, event_class_restriction, event_restriction_closed, 0, "Einfahrt gesperrt"},
++    {472, event_class_restriction, event_restriction_entry_blocked, 0, "Einfahrt blockiert"},
++    {473, event_class_restriction, event_restriction_entry_blocked, 0, "Einfahrt blockiert"},
++    {474, event_class_restriction, event_restriction_closed, 0, "Ausfahrt gesperrt"},
++    {475, event_class_restriction, event_restriction_exit_blocked, 0, "Ausfahrt blockiert"},
++    {476, event_class_restriction, event_restriction_exit_blocked, 0, "Ausfahrt blockiert"},
++    {477, event_class_restriction, event_restriction_ramp_closed, 0, "Anschlussstelle blockiert"},
++    {478, event_class_restriction, event_restriction_ramp_closed, 0, "Verbindungsfahrbahn gesperrt"},
++    {479, event_class_restriction, event_restriction_closed, 0, "Parallelfahrbahn gesperrt"},
++    {480, event_class_restriction, event_restriction_closed, 0, "rechte Parallelfahrbahn gesperrt"},
++    {481, event_class_restriction, event_restriction_closed, 0, "linke Parallelfahrbahn gesperrt"},
++    {482, event_class_restriction, event_restriction_lane_closed, 0, "Schnellspur gesperrt"},
++    {483, event_class_restriction, event_restriction_lane_closed, 0, "Fernverkehrsspur gesperrt"},
++    {484, event_class_restriction, event_restriction_lane_closed, 0, "Nahverkehrsspur gesperrt"},
++    {485, event_class_restriction, event_restriction_ramp_closed, 0, "Verbindungsfahrbahn blockiert"},
++    {486, event_class_restriction, event_restriction_closed, 0, "Parallelfahrbahn blockiert"},
++    {487, event_class_restriction, event_restriction_closed, 0, "rechte Parallelfahrbahn blockiert"},
++    {488, event_class_restriction, event_restriction_closed, 0, "linke Parallelfahrbahn blockiert"},
++    {489, event_class_restriction, event_restriction_lane_closed, 0, "Schnellspur blockiert"},
++    {490, event_class_restriction, event_restriction_lane_closed, 0, "Fernverkehrsspur blockiert"},
++    {491, event_class_restriction, event_restriction_lane_closed, 0, "Nahverkehrsspur blockiert"},
++    {494, event_class_restriction, event_restriction_closed, 0, "gesperrt für LKW"},
++    {495, event_class_congestion, event_congestion_stationary_traffic, 0, "gesperrt, 3 km Stau"},
++    {496, event_class_congestion, event_congestion_queue, 0, "gesperrt, 3 km stockender Verkehr"},
++    {497, event_class_congestion, event_congestion_slow_traffic, 0, "gesperrt, 3 km dichter Verkehr"},
++    {498, event_class_congestion, event_congestion_stationary_traffic, 0, "blockiert, 3 km Stau"},
++    {499, event_class_congestion, event_congestion_queue, 0, "blockiert, 3 km stockender Verkehr"},
++    {500, event_class_restriction, event_restriction_closed, 0, "Fahrstreifen gesperrt"},
++    {501, event_class_restriction, event_restriction_closed, 0, "rechter Fahrstreifen gesperrt"},
++    {502, event_class_restriction, event_restriction_closed, 0, "mittlerer Fahrstreifen gesperrt"},
++    {503, event_class_restriction, event_restriction_closed, 0, "linker Fahrstreifen gesperrt"},
++    {504, event_class_restriction, event_restriction_closed, 0, "Standstreifen gesperrt"},
++    {505, event_class_restriction, event_restriction_lane_closed, 0, "zwei Fahrstreifen gesperrt"},
++    {506, event_class_restriction, event_restriction_lane_closed, 0, "drei Fahrstreifen gesperrt"},
++    {507, event_class_restriction, event_restriction_closed, 0, "rechter Fahrstreifen blockiert"},
++    {508, event_class_restriction, event_restriction_closed, 0, "mittlerer Fahrstreifen blockiert"},
++    {509, event_class_restriction, event_restriction_closed, 0, "linker Fahrstreifen blockiert"},
++    {510, event_class_restriction, event_restriction_closed, 0, "Standstreifen blockiert"},
++    {511, event_class_restriction, event_restriction_lane_closed, 0, "zwei Fahrstreifen blockiert"},
++    {512, event_class_restriction, event_restriction_lane_closed, 0, "drei Fahrstreifen blockiert"},
++    {513, event_class_restriction, event_restriction_single_alternate_line_traffic, 0, "für beide Richtungen nur ein Fahrstreifen abwechselnd frei"},
++    {514, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf einen Fahrstreifen verengt"},
++    {515, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf zwei Fahrstreifen verengt"},
++    {516, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf drei Fahrstreifen verengt"},
++    {520, event_class_restriction, event_restriction_closed, 0, "Fahrstreifen blockiert"},
++    {521, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrstreifen gesperrt, (L) Stau"},
++    {522, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrstreifen gesperrt, 1 km Stau"},
++    {523, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrstreifen gesperrt, 2 km Stau"},
++    {524, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrstreifen gesperrt, 4 km Stau"},
++    {525, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrstreifen gesperrt, 6 km Stau"},
++    {526, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrstreifen gesperrt, 10 km Stau"},
++    {527, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrstreifen gesperrt, Staugefahr"},
++    {528, event_class_congestion, event_congestion_queue, 0, "Fahrstreifen gesperrt, (L) stockender Verkehr"},
++    {529, event_class_congestion, event_congestion_queue, 0, "Fahrstreifen gesperrt, 1 km stockender Verkehr"},
++    {530, event_class_congestion, event_congestion_queue, 0, "Fahrstreifen gesperrt, 2 km stockender Verkehr"},
++    {531, event_class_congestion, event_congestion_queue, 0, "Fahrstreifen gesperrt, 4 km stockender Verkehr"},
++    {532, event_class_congestion, event_congestion_queue, 0, "Fahrstreifen gesperrt, 6 km stockender Verkehr"},
++    {533, event_class_congestion, event_congestion_queue, 0, "Fahrstreifen gesperrt, 10 km stockender Verkehr"},
++    {534, event_class_congestion, event_congestion_queue, 0, "Fahrstreifen gesperrt, Gefahr von stockendem Verkehr"},
++    {535, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrstreifen gesperrt, (L) dichter Verkehr"},
++    {536, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrstreifen gesperrt, 1 km dichter Verkehr"},
++    {537, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrstreifen gesperrt, 2 km dichter Verkehr"},
++    {538, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrstreifen gesperrt, 4 km dichter Verkehr"},
++    {539, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrstreifen gesperrt, 6 km dichter Verkehr"},
++    {540, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrstreifen gesperrt, 10 km dichter Verkehr"},
++    {541, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrstreifen gesperrt, dichter Verkehr zu erwarten"},
++    {542, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrstreifen gesperrt, (L) reger Verkehr"},
++    {543, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrstreifen gesperrt, reger Verkehr zu erwarten"},
++    {544, event_class_congestion, event_congestion_cleared, 1, "Fahrstreifen gesperrt, störungsfreier Verkehr"},
++    {545, event_class_restriction, event_restriction_lane_closed, 0, "Fahrstreifen gesperrt, (L) dichter Verkehr mit zunehmender T"},
++    {546, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahn auf einen Fahrstreifen verengt, (L) Stau"},
++    {547, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahn auf einen Fahrstreifen verengt, Staugefahr"},
++    {548, event_class_congestion, event_congestion_queue, 0, "Fahrbahn auf einen Fahrstreifen verengt, (L) stockender Verk"},
++    {549, event_class_congestion, event_congestion_queue, 0, "Fahrbahn auf einen Fahrstreifen verengt, Gefahr von stockend"},
++    {550, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahn auf einen Fahrstreifen verengt, (L) dichter Verkehr"},
++    {551, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahn auf einen Fahrstreifen verengt, dichter Verkehr zu "},
++    {552, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahn auf einen Fahrstreifen verengt, (L) reger Verkehr"},
++    {553, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahn auf einen Fahrstreifen verengt, reger Verkehr zu er"},
++    {554, event_class_congestion, event_congestion_cleared, 1, "Fahrbahn auf einen Fahrstreifen verengt, störungsfreier Verk"},
++    {555, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf einen Fahrstreifen verengt, (L) dichter Verkehr"},
++    {556, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahn auf zwei Fahrstreifen verengt, (L) Stau"},
++    {557, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahn auf zwei Fahrstreifen verengt, Staugefahr"},
++    {558, event_class_congestion, event_congestion_queue, 0, "Fahrbahn auf zwei Fahrstreifen verengt, (L) stockender Verke"},
++    {559, event_class_congestion, event_congestion_queue, 0, "Fahrbahn auf zwei Fahrstreifen verengt, Gefahr von stockende"},
++    {560, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahn auf zwei Fahrstreifen verengt, (L) dichter Verkehr"},
++    {561, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahn auf zwei Fahrstreifen verengt, dichter Verkehr zu e"},
++    {562, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahn auf zwei Fahrstreifen verengt, (L) reger Verkehr"},
++    {563, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahn auf zwei Fahrstreifen verengt, reger Verkehr zu erw"},
++    {564, event_class_congestion, event_congestion_cleared, 1, "Fahrbahn auf zwei Fahrstreifen verengt, störungsfreier Verke"},
++    {565, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf zwei Fahrstreifen verengt, (L) dichter Verkehr "},
++    {566, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahn auf drei Fahrstreifen verengt, (L) Stau"},
++    {567, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahn auf drei Fahrstreifen verengt, Staugefahr"},
++    {568, event_class_congestion, event_congestion_queue, 0, "Fahrbahn auf drei Fahrstreifen verengt, (L) stockender Verke"},
++    {569, event_class_congestion, event_congestion_queue, 0, "Fahrbahn auf drei Fahrstreifen verengt, Gefahr von stockende"},
++    {570, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahn auf drei Fahrstreifen verengt, (L) dichter Verkehr"},
++    {571, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahn auf drei Fahrstreifen verengt, dichter Verkehr zu e"},
++    {572, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahn auf drei Fahrstreifen verengt, (L) reger Verkehr"},
++    {573, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahn auf drei Fahrstreifen verengt, reger Verkehr zu erw"},
++    {574, event_class_congestion, event_congestion_cleared, 1, "Fahrbahn auf drei Fahrstreifen verengt, störungsfreier Verke"},
++    {575, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf drei Fahrstreifen verengt, (L) dichter Verkehr "},
++    {576, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, (L) Stau"},
++    {577, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 1 km Stau"},
++    {578, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 2 km Stau"},
++    {579, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 4 km Stau"},
++    {580, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 6 km Stau"},
++    {581, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 10 km Stau"},
++    {582, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, Staugefahr"},
++    {583, event_class_congestion, event_congestion_queue, 0, "Verkehr wird über die Gegenfahrbahn geleitet, (L) stockender"},
++    {584, event_class_congestion, event_congestion_queue, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 1 km stockende"},
++    {585, event_class_congestion, event_congestion_queue, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 2 km stockende"},
++    {586, event_class_congestion, event_congestion_queue, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 4 km stockende"},
++    {587, event_class_congestion, event_congestion_queue, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 6 km stockende"},
++    {588, event_class_congestion, event_congestion_queue, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 10 km stockend"},
++    {589, event_class_congestion, event_congestion_queue, 0, "Verkehr wird über die Gegenfahrbahn geleitet, Gefahr von sto"},
++    {590, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, (L) dichter Ve"},
++    {591, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 1 km dichter V"},
++    {592, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 2 km dichter V"},
++    {593, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 4 km dichter V"},
++    {594, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 6 km dichter V"},
++    {595, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 10 km dichter "},
++    {596, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, dichter Verkeh"},
++    {597, event_class_congestion, event_congestion_heavy_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, (L) reger Verk"},
++    {598, event_class_congestion, event_congestion_heavy_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, reger Verkehr "},
++    {599, event_class_congestion, event_congestion_cleared, 1, "Verkehr wird über die Gegenfahrbahn geleitet, störungsfreier"},
++    {601, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf einen Fahrstreifen verengt, Verkehr wird über d"},
++    {602, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf zwei Fahrstreifen verengt, Verkehr wird über di"},
++    {603, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahn auf drei Fahrstreifen verengt, Verkehr wird über di"},
++    {604, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnverengung, (L) Stau"},
++    {605, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnverengung, Staugefahr"},
++    {606, event_class_congestion, event_congestion_queue, 0, "Fahrbahnverengung, (L) stockender Verkehr"},
++    {607, event_class_congestion, event_congestion_queue, 0, "Fahrbahnverengung, Gefahr von stockendem Verkehr"},
++    {608, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnverengung, (L) dichter Verkehr"},
++    {609, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnverengung, dichter Verkehr zu erwarten"},
++    {610, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahnverengung, (L) reger Verkehr"},
++    {611, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahnverengung, reger Verkehr zu erwarten"},
++    {612, event_class_congestion, event_congestion_cleared, 1, "Fahrbahnverengung, störungsfreier Verkehr"},
++    {614, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {615, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {616, event_class_congestion, event_congestion_queue, 0, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {617, event_class_congestion, event_congestion_queue, 0, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {618, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {619, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {620, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {621, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {622, event_class_congestion, event_congestion_cleared, 1, "Fahrbahnverengung, Verkehr wird über die Gegenfahrbahn gelei"},
++    {624, event_class_restriction, event_restriction_lane_closed, 0, "Fahrstreifensperrung wieder aufgehoben"},
++    {626, event_class_congestion, event_congestion_slow_traffic, 0, "blockiert, 3 km dichter Verkehr"},
++    {631, event_class_congestion, event_congestion_cleared, 1, "Straße geräumt"},
++    {632, event_class_congestion, event_congestion_cleared, 1, "Einfahrt wieder frei"},
++    {633, event_class_congestion, event_congestion_cleared, 1, "Ausfahrt wieder frei"},
++    {634, event_class_congestion, event_congestion_cleared, 1, "alle Fahrbahnen wieder frei"},
++    {635, event_class_congestion, event_congestion_cleared, 1, "Fahrverbot für Kraftfahrzeuge aufgehoben"},
++    {636, event_class_congestion, event_congestion_cleared, 1, "Fahrverbot aufgehoben"},
++    {637, event_class_restriction, event_restriction_lane_closed, 0, "Seitenstreifen gesperrt"},
++    {638, event_class_restriction, event_restriction_lane_closed, 0, "Wendespur gesperrt"},
++    {639, event_class_restriction, event_restriction_lane_closed, 0, "Kriechspur gesperrt"},
++    {640, event_class_restriction, event_restriction_lane_closed, 0, "Langsamfahrstreifen gesperrt"},
++    {641, event_class_restriction, event_restriction_lane_closed, 0, "ein Fahrstreifen gesperrt"},
++    {642, event_class_restriction, event_restriction_lane_closed, 0, "Notfallspur blockiert"},
++    {643, event_class_restriction, event_restriction_lane_closed, 0, "Wendespur blockiert"},
++    {644, event_class_restriction, event_restriction_lane_closed, 0, "Kriechspur blockiert"},
++    {645, event_class_restriction, event_restriction_lane_closed, 0, "Langsamfahrstreifen blockiert"},
++    {646, event_class_restriction, event_restriction_lane_closed, 0, "ein Fahrstreifen blockiert"},
++    {648, event_class_restriction, event_restriction_lane_closed, 0, "Sonderspur für Fahrgemeinschaften gesperrt"},
++    {649, event_class_restriction, event_restriction_lane_closed, 0, "Sonderspur für Fahrgemeinschaften blockiert"},
++    {651, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrstreifen gesperrt, 3 km Stau"},
++    {652, event_class_congestion, event_congestion_queue, 0, "Fahrstreifen gesperrt, 3 km stockender Verkehr"},
++    {653, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrstreifen gesperrt, 3 km dichter Verkehr"},
++    {654, event_class_congestion, event_congestion_stationary_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 3 km Stau"},
++    {655, event_class_congestion, event_congestion_queue, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 3 km stockende"},
++    {656, event_class_congestion, event_congestion_slow_traffic, 0, "Verkehr wird über die Gegenfahrbahn geleitet, 3 km dichter V"},
++    {657, event_class_congestion, event_congestion_cleared, 1, "Fahrstreifenblockierung beseitigt"},
++    {659, event_class_congestion, event_congestion_cleared, 1, "Beschränkung der Fahrgemeinschaften besteht nicht mehr"},
++    {660, event_class_congestion, event_congestion_cleared, 1, "Fahrbahnbeschränkung besteht nicht mehr"},
++    {663, event_class_congestion, event_congestion_cleared, 1, "alle Fahrbahnen geräumt"},
++    {664, event_class_restriction, event_restriction_closed, 0, "Richtungsfahrbahn gesperrt"},
++    {665, event_class_restriction, event_restriction_closed, 0, "beide Fahrtrichtungen gesperrt"},
++    {676, event_class_restriction, event_restriction_lane_closed, 0, "Busspur blockiert"},
++    {678, event_class_restriction, event_restriction_lane_closed, 0, "Schwerverkehrsspur  gesperrt"},
++    {679, event_class_restriction, event_restriction_lane_closed, 0, "Schwerverkehrsspur  blockiert"},
++    {680, event_class_congestion, event_congestion_cleared, 1, "Sperrung für Durchgangsverkehr ist aufgehoben"},
++    {701, event_class_delay, event_delay_delay_possible, 0, "Baustelle"},
++    {702, event_class_delay, event_delay_delay_possible, 0, "Großbaustelle"},
++    {710, event_class_congestion, event_congestion_stationary_traffic, 0, "Baustelle, (L) Stau"},
++    {711, event_class_congestion, event_congestion_stationary_traffic, 0, "Baustelle, 1 km Stau"},
++    {712, event_class_congestion, event_congestion_stationary_traffic, 0, "Baustelle, 2 km Stau"},
++    {713, event_class_congestion, event_congestion_stationary_traffic, 0, "Baustelle, 4 km Stau"},
++    {714, event_class_congestion, event_congestion_stationary_traffic, 0, "Baustelle, 6 km Stau"},
++    {715, event_class_congestion, event_congestion_stationary_traffic, 0, "Baustelle, 10 km Stau"},
++    {716, event_class_congestion, event_congestion_stationary_traffic, 0, "Baustelle, Staugefahr"},
++    {717, event_class_congestion, event_congestion_queue, 0, "Baustelle, (L) stockender Verkehr"},
++    {718, event_class_congestion, event_congestion_queue, 0, "Baustelle, 1 km stockender Verkehr"},
++    {719, event_class_congestion, event_congestion_queue, 0, "Baustelle, 2 km stockender Verkehr"},
++    {720, event_class_congestion, event_congestion_queue, 0, "Baustelle, 4 km stockender Verkehr"},
++    {721, event_class_congestion, event_congestion_queue, 0, "Baustelle, 6 km stockender Verkehr"},
++    {722, event_class_congestion, event_congestion_queue, 0, "Baustelle, 10 km stockender Verkehr"},
++    {723, event_class_congestion, event_congestion_queue, 0, "Baustelle, Gefahr von stockendem Verkehr"},
++    {724, event_class_congestion, event_congestion_slow_traffic, 0, "Baustelle, (L) dichter Verkehr"},
++    {725, event_class_congestion, event_congestion_slow_traffic, 0, "Baustelle, 1 km dichter Verkehr"},
++    {726, event_class_congestion, event_congestion_slow_traffic, 0, "Baustelle, 2 km dichter Verkehr"},
++    {727, event_class_congestion, event_congestion_slow_traffic, 0, "Baustelle, 4 km dichter Verkehr"},
++    {728, event_class_congestion, event_congestion_slow_traffic, 0, "Baustelle, 6 km dichter Verkehr"},
++    {729, event_class_congestion, event_congestion_slow_traffic, 0, "Baustelle, 10 km dichter Verkehr"},
++    {730, event_class_congestion, event_congestion_slow_traffic, 0, "Baustelle, dichter Verkehr zu erwarten"},
++    {731, event_class_congestion, event_congestion_heavy_traffic, 0, "Baustelle, (L) reger Verkehr"},
++    {732, event_class_congestion, event_congestion_heavy_traffic, 0, "Baustelle, reger Verkehr zu erwarten"},
++    {733, event_class_congestion, event_congestion_cleared, 1, "Baustelle, störungsfreier Verkehr"},
++    {734, event_class_delay, event_delay_delay_possible, 0, "Baustelle, (L) dichter Verkehr mit zunehmender Tendenz"},
++    {735, event_class_restriction, event_restriction_closed, 0, "wegen Baustelle gesperrt"},
++    {736, event_class_restriction, event_restriction_lane_closed, 0, "Baustelle, rechter Fahrstreifen gesperrt"},
++    {737, event_class_restriction, event_restriction_lane_closed, 0, "Baustelle, mittlerer Fahrstreifen gesperrt"},
++    {738, event_class_restriction, event_restriction_lane_closed, 0, "Baustelle, linker Fahrstreifen gesperrt"},
++    {739, event_class_restriction, event_restriction_closed, 0, "Baustelle, Standstreifen gesperrt"},
++    {740, event_class_restriction, event_restriction_lane_closed, 0, "Baustelle, zwei Fahrstreifen gesperrt"},
++    {741, event_class_restriction, event_restriction_lane_closed, 0, "Baustelle, drei Fahrstreifen gesperrt"},
++    {742, event_class_restriction, event_restriction_single_alternate_line_traffic, 0, "Baustelle, für beide Richtungen nur ein Fahrstreifen abwechs"},
++    {743, event_class_restriction, event_restriction_reduced_lanes, 0, "Baustelle, Fahrbahn auf einen Fahrstreifen verengt"},
++    {744, event_class_restriction, event_restriction_reduced_lanes, 0, "Baustelle, Fahrbahn auf zwei Fahrstreifen verengt"},
++    {745, event_class_restriction, event_restriction_reduced_lanes, 0, "Baustelle, Fahrbahn auf drei Fahrstreifen verengt"},
++    {746, event_class_delay, event_delay_delay_possible, 0, "Baustelle, Verkehr wird über die Gegenfahrbahn geleitet"},
++    {747, event_class_delay, event_delay_delay, 0, "Baustelle, Zeitverlust"},
++    {748, event_class_delay, event_delay_delay, 0, "Baustelle, es ist mit Zeitverlust zu rechnen"},
++    {749, event_class_delay, event_delay_long_delay, 0, "Baustelle, großer Zeitverlust"},
++    {750, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnerneuerung, (L) Stau"},
++    {751, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnerneuerung, 1 km Stau"},
++    {752, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnerneuerung, 2 km Stau"},
++    {753, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnerneuerung, 4 km Stau"},
++    {754, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnerneuerung, 6 km Stau"},
++    {755, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnerneuerung, 10 km Stau"},
++    {756, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnerneuerung, Staugefahr"},
++    {757, event_class_congestion, event_congestion_queue, 0, "Fahrbahnerneuerung, (L) stockender Verkehr"},
++    {758, event_class_congestion, event_congestion_queue, 0, "Fahrbahnerneuerung, 1 km stockender Verkehr"},
++    {759, event_class_congestion, event_congestion_queue, 0, "Fahrbahnerneuerung, 2 km stockender Verkehr"},
++    {760, event_class_congestion, event_congestion_queue, 0, "Fahrbahnerneuerung, 4 km stockender Verkehr"},
++    {761, event_class_congestion, event_congestion_queue, 0, "Fahrbahnerneuerung, 6 km stockender Verkehr"},
++    {762, event_class_congestion, event_congestion_queue, 0, "Fahrbahnerneuerung, 10 km stockender Verkehr"},
++    {763, event_class_congestion, event_congestion_queue, 0, "Fahrbahnerneuerung, Gefahr von stockendem Verkehr"},
++    {764, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnerneuerung, (L) dichter Verkehr"},
++    {765, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnerneuerung, 1 km dichter Verkehr"},
++    {766, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnerneuerung, 2 km dichter Verkehr"},
++    {767, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnerneuerung, 4 km dichter Verkehr"},
++    {768, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnerneuerung, 6 km dichter Verkehr"},
++    {769, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnerneuerung, 10 km dichter Verkehr"},
++    {770, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnerneuerung, dichter Verkehr zu erwarten"},
++    {771, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahnerneuerung, (L) reger Verkehr"},
++    {772, event_class_congestion, event_congestion_heavy_traffic, 0, "Fahrbahnerneuerung, reger Verkehr zu erwarten"},
++    {773, event_class_congestion, event_congestion_cleared, 1, "Fahrbahnerneuerung, störungsfreier Verkehr"},
++    {775, event_class_restriction, event_restriction_single_alternate_line_traffic, 0, "Fahrbahnerneuerung, für beide Richtungen nur ein Fahrstreife"},
++    {776, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahnerneuerung, Fahrbahn auf einen Fahrstreifen verengt"},
++    {777, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahnerneuerung, Fahrbahn auf zwei Fahrstreifen verengt"},
++    {778, event_class_restriction, event_restriction_reduced_lanes, 0, "Fahrbahnerneuerung, Fahrbahn auf drei Fahrstreifen verengt"},
++    {780, event_class_delay, event_delay_delay, 0, "Fahrbahnerneuerung, Zeitverlust"},
++    {781, event_class_delay, event_delay_delay, 0, "Fahrbahnerneuerung, es ist mit Zeitverlust zu rechnen"},
++    {782, event_class_delay, event_delay_long_delay, 0, "Fahrbahnerneuerung, großer Zeitverlust"},
++    {783, event_class_congestion, event_congestion_stationary_traffic, 0, "Markierungsarbeiten, (L) Stau"},
++    {784, event_class_congestion, event_congestion_stationary_traffic, 0, "Markierungsarbeiten, Staugefahr"},
++    {785, event_class_congestion, event_congestion_queue, 0, "Markierungsarbeiten, (L) stockender Verkehr"},
++    {786, event_class_congestion, event_congestion_queue, 0, "Markierungsarbeiten, Gefahr von stockendem Verkehr"},
++    {787, event_class_congestion, event_congestion_slow_traffic, 0, "Markierungsarbeiten, (L) dichter Verkehr"},
++    {788, event_class_congestion, event_congestion_slow_traffic, 0, "Markierungsarbeiten, dichter Verkehr zu erwarten"},
++    {789, event_class_congestion, event_congestion_heavy_traffic, 0, "Markierungsarbeiten, (L) reger Verkehr"},
++    {790, event_class_congestion, event_congestion_heavy_traffic, 0, "Markierungsarbeiten, reger Verkehr zu erwarten"},
++    {791, event_class_congestion, event_congestion_cleared, 1, "Markierungsarbeiten, störungsfreier Verkehr"},
++    {793, event_class_restriction, event_restriction_lane_closed, 0, "Markierungsarbeiten, rechter Fahrstreifen gesperrt"},
++    {794, event_class_restriction, event_restriction_lane_closed, 0, "Markierungsarbeiten, mittlerer Fahrstreifen gesperrt"},
++    {795, event_class_restriction, event_restriction_lane_closed, 0, "Markierungsarbeiten, linker Fahrstreifen gesperrt"},
++    {796, event_class_restriction, event_restriction_closed, 0, "Markierungsarbeiten, Standstreifen gesperrt"},
++    {797, event_class_restriction, event_restriction_lane_closed, 0, "Markierungsarbeiten, zwei Fahrstreifen gesperrt"},
++    {798, event_class_restriction, event_restriction_lane_closed, 0, "Markierungsarbeiten, drei Fahrstreifen gesperrt"},
++    {799, event_class_restriction, event_restriction_closed, 0, "Brückenabriss, Straße gesperrt"},
++    {800, event_class_congestion, event_congestion_cleared, 1, "Baustelle beseitigt"},
++    {802, event_class_delay, event_delay_delay_possible, 0, "Dauerbaustelle"},
++    {803, event_class_delay, event_delay_delay_possible, 0, "Bauarbeiten"},
++    {810, event_class_delay, event_delay_delay_possible, 0, "geänderte Verkehrsführung im Baustellenbereich"},
++    {812, event_class_congestion, event_congestion_stationary_traffic, 0, "Baustelle, 3 km Stau"},
++    {813, event_class_congestion, event_congestion_queue, 0, "Baustelle, 3 km stockender Verkehr"},
++    {814, event_class_congestion, event_congestion_slow_traffic, 0, "Baustelle, 3 km dichter Verkehr"},
++    {815, event_class_delay, event_delay_delay_possible, 0, "Tagesbaustelle"},
++    {816, event_class_delay, event_delay_delay_possible, 0, "Baustelle in verkehrsarmen Zeiten"},
++    {817, event_class_delay, event_delay_delay_possible, 0, "Nachtbaustelle"},
++    {818, event_class_congestion, event_congestion_stationary_traffic, 0, "Fahrbahnerneuerung, 3 km Stau"},
++    {819, event_class_congestion, event_congestion_queue, 0, "Fahrbahnerneuerung, 3 km stockender Verkehr"},
++    {820, event_class_congestion, event_congestion_slow_traffic, 0, "Fahrbahnerneuerung, 3 km dichter Verkehr"},
++    {825, event_class_congestion, event_congestion_stationary_traffic, 0, "Wanderbaustelle, (L) Stau"},
++    {826, event_class_congestion, event_congestion_stationary_traffic, 0, "Wanderbaustelle, Staugefahr"},
++    {827, event_class_congestion, event_congestion_queue, 0, "Wanderbaustelle, (L) stockender Verkehr"},
++    {828, event_class_congestion, event_congestion_queue, 0, "Wanderbaustelle, Gefahr von stockendem Verkehr"},
++    {829, event_class_congestion, event_congestion_slow_traffic, 0, "Wanderbaustelle, (L) dichter Verkehr"},
++    {830, event_class_congestion, event_congestion_slow_traffic, 0, "Wanderbaustelle, dichter Verkehr zu erwarten"},
++    {831, event_class_congestion, event_congestion_heavy_traffic, 0, "Wanderbaustelle, (L) reger Verkehr"},
++    {832, event_class_congestion, event_congestion_heavy_traffic, 0, "Wanderbaustelle, reger Verkehr zu erwarten"},
++    {833, event_class_congestion, event_congestion_cleared, 1, "Wanderbaustelle, störungsfreier Verkehr"},
++    {835, event_class_restriction, event_restriction_lane_closed, 0, "Wanderbaustelle, rechter Fahrstreifen gesperrt"},
++    {836, event_class_restriction, event_restriction_lane_closed, 0, "Wanderbaustelle, mittlerer Fahrstreifen gesperrt"},
++    {837, event_class_restriction, event_restriction_lane_closed, 0, "Wanderbaustelle, linker Fahrstreifen gesperrt"},
++    {838, event_class_restriction, event_restriction_lane_closed, 0, "Wanderbaustelle, zwei Fahrstreifen gesperrt"},
++    {839, event_class_restriction, event_restriction_lane_closed, 0, "Wanderbaustelle, drei Fahrstreifen gesperrt"},
++    {840, event_class_delay, event_delay_delay, 0, "Arbeiten an Wasserleitungen, Zeitverlust"},
++    {841, event_class_delay, event_delay_delay, 0, "Arbeiten an Wasserleitungen, es ist mit Zeitverlust zu rechn"},
++    {842, event_class_delay, event_delay_long_delay, 0, "Arbeiten an Wasserleitungen, großer Zeitverlust"},
++    {843, event_class_delay, event_delay_delay, 0, "Arbeiten an Gasleitungen, Zeitverlust"},
++    {844, event_class_delay, event_delay_delay, 0, "Arbeiten an Gasleitungen, es ist mit Zeitverlust zu rechnen"},
++    {845, event_class_delay, event_delay_long_delay, 0, "Arbeiten an Gasleitungen, großer Zeitverlust"},
++    {846, event_class_delay, event_delay_delay, 0, "Arbeiten an Erdkabeln, Zeitverlust"},
++    {847, event_class_delay, event_delay_delay, 0, "Arbeiten an Erdkabeln, es ist mit Zeitverlust zu rechnen"},
++    {848, event_class_delay, event_delay_long_delay, 0, "Arbeiten an Erdkabeln, großer Zeitverlust"},
++    {849, event_class_delay, event_delay_delay, 0, "Tiefbauarbeiten Zeitverlust"},
++    {850, event_class_delay, event_delay_delay, 0, "Tiefbauarbeiten, es ist mit Zeitverlust zu rechnen"},
++    {851, event_class_delay, event_delay_long_delay, 0, "Tiefbauarbeiten, großer Zeitverlust"},
++    {852, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch Baustellenfahrzeuge"},
++    {854, event_class_congestion, event_congestion_cleared, 1, "Wartungsarbeiten beendet"},
++    {856, event_class_delay, event_delay_delay_possible, 0, "Gefahr durch Baustellenfahrzeuge"},
++    {857, event_class_delay, event_delay_delay_possible, 0, "ungesicherte Unfallstelle"},
++    {858, event_class_delay, event_delay_delay_possible, 0, "Gefahr durch ungesicherte Unfallstelle"},
++    {898, event_class_delay, event_delay_delay_possible, 0, "Hindernisse beseitigt"},
++    {901, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch Hindernisse auf der Fahrbahn"},
++    {902, event_class_delay, event_delay_delay_possible, 0, "Gefahr durch Hindernisse auf der Fahrbahn"},
++    {925, event_class_restriction, event_restriction_closed, 0, "wegen Sturmschäden blockiert"},
++    {926, event_class_restriction, event_restriction_closed, 0, "durch umgestürzte Bäume blockiert"},
++    {928, event_class_congestion, event_congestion_stationary_traffic, 0, "Hochwasser, (L) Stau"},
++    {929, event_class_congestion, event_congestion_stationary_traffic, 0, "Hochwasser, Staugefahr"},
++    {930, event_class_congestion, event_congestion_queue, 0, "Hochwasser, (L) stockender Verkehr"},
++    {931, event_class_congestion, event_congestion_queue, 0, "Hochwasser, Gefahr von stockendem Verkehr"},
++    {932, event_class_congestion, event_congestion_slow_traffic, 0, "Hochwasser, (L) dichter Verkehr"},
++    {933, event_class_congestion, event_congestion_slow_traffic, 0, "Hochwasser, dichter Verkehr zu erwarten"},
++    {934, event_class_congestion, event_congestion_heavy_traffic, 0, "Hochwasser, (L) reger Verkehr"},
++    {935, event_class_congestion, event_congestion_heavy_traffic, 0, "Hochwasser, reger Verkehr zu erwarten"},
++    {936, event_class_congestion, event_congestion_cleared, 1, "Hochwasser, störungsfreier Verkehr"},
++    {938, event_class_restriction, event_restriction_closed, 0, "wegen Hochwassers gesperrt"},
++    {939, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch Hochwasser, Zeitverlust"},
++    {940, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch Hochwasser, es ist mit Zeitverlust"},
++    {941, event_class_delay, event_delay_long_delay, 0, "Verkehrsbehinderung durch Hochwasser, großer Zeitverlust"},
++    {943, event_class_restriction, event_restriction_closed, 0, "wegen Lawinen gesperrt"},
++    {945, event_class_restriction, event_restriction_closed, 0, "wegen Steinschlags gesperrt"},
++    {947, event_class_restriction, event_restriction_closed, 0, "Erdrutsch, Straße gesperrt"},
++    {949, event_class_restriction, event_restriction_closed, 0, "wegen Fahrbahnabsenkung gesperrt"},
++    {950, event_class_restriction, event_restriction_single_alternate_line_traffic, 0, "Absenkung der Fahrbahn, für beide Richtungen nur ein Fahrstr"},
++    {951, event_class_restriction, event_restriction_reduced_lanes, 0, "Absenkung der Fahrbahn, Fahrbahn auf einen Fahrstreifen vere"},
++    {952, event_class_restriction, event_restriction_reduced_lanes, 0, "Absenkung der Fahrbahn, Fahrbahn auf zwei Fahrstreifen veren"},
++    {953, event_class_restriction, event_restriction_reduced_lanes, 0, "Absenkung der Fahrbahn, Fahrbahn auf drei Fahrstreifen veren"},
++    {956, event_class_restriction, event_restriction_closed, 0, "Störung in der Kanalisation, Straße gesperrt"},
++    {957, event_class_restriction, event_restriction_closed, 0, "geplatzte Wasserleitung, Straße gesperrt"},
++    {958, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch geplatzte Wasserleitung, Zeitverlu"},
++    {959, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch geplatzte Wasserleitung, es ist mi"},
++    {960, event_class_delay, event_delay_long_delay, 0, "Verkehrsbehinderung durch geplatzte Wasserleitung, großer Ze"},
++    {961, event_class_restriction, event_restriction_closed, 0, "ausströmendes Gas, Straße gesperrt"},
++    {962, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch ausströmendes Gas, Zeitverlust"},
++    {963, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch ausströmendes Gas, es ist mit Zeit"},
++    {964, event_class_delay, event_delay_long_delay, 0, "Verkehrsbehinderung durch ausströmendes Gas, großer Zeitverl"},
++    {965, event_class_restriction, event_restriction_closed, 0, "Feuer, Straße gesperrt"},
++    {966, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch Feuer, Zeitverlust"},
++    {967, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch Feuer, es ist mit Zeitverlust zu r"},
++    {968, event_class_delay, event_delay_long_delay, 0, "Verkehrsbehinderung durch Feuer, großer Zeitverlust"},
++    {969, event_class_restriction, event_restriction_closed, 0, "Aufräumarbeiten, Straße gesperrt"},
++    {980, event_class_restriction, event_restriction_closed, 0, "Straße durch Hindernisse blockiert"},
++    {981, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung durch Hindernisse auf der Fahrbahn, mit "},
++    {982, event_class_restriction, event_restriction_closed, 0, "Straße durch ausgelaufene Flüssigkeiten blockiert"},
++    {987, event_class_restriction, event_restriction_closed, 0, "blockiert durch herunterhängende Stromkabel"},
++    {993, event_class_restriction, event_restriction_closed, 0, "wegen Lawinengefahr gesperrt"},
++    {995, event_class_restriction, event_restriction_closed, 0, "wegen Glatteisbildung gesperrt"},
++    {1020, event_class_restriction, event_restriction_closed, 0, "Schnee, Straße blockiert"},
++    {1021, event_class_restriction, event_restriction_reduced_lanes, 0, "Schneeglätte, Fahrbahn auf einen Fahrstreifen verengt"},
++    {1022, event_class_restriction, event_restriction_reduced_lanes, 0, "Schneeglätte, Fahrbahn auf zwei Fahrstreifen verengt"},
++    {1023, event_class_restriction, event_restriction_reduced_lanes, 0, "Schneeglätte, Fahrbahn auf drei Fahrstreifen verengt"},
++    {1027, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch Unterspülung der Fahrbahn, Zeitver"},
++    {1028, event_class_delay, event_delay_delay, 0, "Verkehrsbehinderung durch Unterspülung der Fahrbahn, es ist "},
++    {1029, event_class_delay, event_delay_long_delay, 0, "Verkehrsbehinderung durch Unterspülung der Fahrbahn, großer "},
++    {1070, event_class_congestion, event_congestion_cleared, 1, "Schnee geräumt"},
++    {1075, event_class_restriction, event_restriction_closed, 0, "Schnee, Gefahr von blockierten Straßen"},
++    {1212, event_class_restriction, event_restriction_closed, 0, "starker Wind, Straße gesperrt für Fahrzeuge mit hohen Aufbau"},
++    {1215, event_class_congestion, event_congestion_cleared, 1, "Beschränkungen für Fahrzeuge mit hohen Aufbauten bestehen ni"},
++    {1485, event_class_restriction, event_restriction_closed, 0, "Sicherheitsvorfall, Straße gesperrt"},
++    {1486, event_class_delay, event_delay_delay, 0, "Sicherheitsvorfall, Zeitverlust"},
++    {1487, event_class_delay, event_delay_delay, 0, "Sicherheitsvorfall, es ist mit Zeitverlust zu rechnen"},
++    {1488, event_class_delay, event_delay_long_delay, 0, "Sicherheitsvorfall, großer Zeitverlust"},
++    {1489, event_class_delay, event_delay_delay, 0, "Polizeikontrolle, Zeitverlust"},
++    {1490, event_class_delay, event_delay_delay, 0, "Polizeikontrolle, es ist mit Zeitverlust zu rechnen"},
++    {1491, event_class_delay, event_delay_long_delay, 0, "Polizeikontrolle, großer Zeitverlust"},
++    {1493, event_class_congestion, event_congestion_cleared, 1, "die durch eine Sportveranstaltung bedingte Verkehrsbelastung"},
++    {1495, event_class_congestion, event_congestion_heavy_traffic, 0, "Evakuierung, reger Verkehr"},
++    {1496, event_class_congestion, event_congestion_cleared, 1, "Verkehrsbehinderung beseitigt"},
++    {1517, event_class_congestion, event_congestion_stationary_traffic, 0, "Veranstaltung, (L) Stau"},
++    {1518, event_class_congestion, event_congestion_stationary_traffic, 0, "Veranstaltung, Staugefahr"},
++    {1519, event_class_congestion, event_congestion_queue, 0, "Veranstaltung, (L) stockender Verkehr"},
++    {1520, event_class_congestion, event_congestion_queue, 0, "Veranstaltung, Gefahr von stockendem Verkehr"},
++    {1521, event_class_congestion, event_congestion_slow_traffic, 0, "Veranstaltung, (L) dichter Verkehr"},
++    {1522, event_class_congestion, event_congestion_slow_traffic, 0, "Veranstaltung, dichter Verkehr zu erwarten"},
++    {1523, event_class_congestion, event_congestion_heavy_traffic, 0, "Veranstaltung, (L) reger Verkehr"},
++    {1524, event_class_congestion, event_congestion_heavy_traffic, 0, "Veranstaltung, reger Verkehr zu erwarten"},
++    {1525, event_class_congestion, event_congestion_cleared, 1, "Veranstaltung, störungsfreier Verkehr"},
++    {1527, event_class_restriction, event_restriction_closed, 0, "wegen Veranstaltung gesperrt"},
++    {1528, event_class_delay, event_delay_delay, 0, "Veranstaltung, Zeitverlust"},
++    {1529, event_class_delay, event_delay_delay, 0, "Veranstaltung, es ist mit Zeitverlust zu rechnen"},
++    {1530, event_class_delay, event_delay_long_delay, 0, "Veranstaltung, großer Zeitverlust"},
++    {1531, event_class_congestion, event_congestion_stationary_traffic, 0, "Sportveranstaltung, (L) Stau"},
++    {1532, event_class_congestion, event_congestion_stationary_traffic, 0, "Sportveranstaltung, Staugefahr"},
++    {1533, event_class_congestion, event_congestion_queue, 0, "Sportveranstaltung, (L) stockender Verkehr"},
++    {1534, event_class_congestion, event_congestion_queue, 0, "Sportveranstaltung, Gefahr von stockendem Verkehr"},
++    {1535, event_class_congestion, event_congestion_slow_traffic, 0, "Sportveranstaltung, (L) dichter Verkehr"},
++    {1536, event_class_congestion, event_congestion_slow_traffic, 0, "Sportveranstaltung, dichter Verkehr zu erwarten"},
++    {1537, event_class_congestion, event_congestion_heavy_traffic, 0, "Sportveranstaltung, (L) reger Verkehr"},
++    {1538, event_class_congestion, event_congestion_heavy_traffic, 0, "Sportveranstaltung, reger Verkehr zu erwarten"},
++    {1539, event_class_congestion, event_congestion_cleared, 1, "Sportveranstaltung, störungsfreier Verkehr"},
++    {1541, event_class_restriction, event_restriction_closed, 0, "wegen Sportveranstaltung gesperrt"},
++    {1542, event_class_delay, event_delay_delay, 0, "Sportveranstaltung, Zeitverlust"},
++    {1543, event_class_delay, event_delay_delay, 0, "Sportveranstaltung, es ist mit Zeitverlust zu rechnen"},
++    {1544, event_class_delay, event_delay_long_delay, 0, "Sportveranstaltung, großer Zeitverlust"},
++    {1545, event_class_congestion, event_congestion_stationary_traffic, 0, "Volksfest, (L) Stau"},
++    {1546, event_class_congestion, event_congestion_stationary_traffic, 0, "Volksfest, Staugefahr"},
++    {1547, event_class_congestion, event_congestion_queue, 0, "Volksfest, (L) stockender Verkehr"},
++    {1548, event_class_congestion, event_congestion_queue, 0, "Volksfest, Gefahr von stockendem Verkehr"},
++    {1549, event_class_congestion, event_congestion_slow_traffic, 0, "Volksfest, (L) dichter Verkehr"},
++    {1550, event_class_congestion, event_congestion_slow_traffic, 0, "Volksfest, dichter Verkehr zu erwarten"},
++    {1551, event_class_congestion, event_congestion_heavy_traffic, 0, "Voksfest, (L) reger Verkehr"},
++    {1552, event_class_congestion, event_congestion_heavy_traffic, 0, "Volksfest, reger Verkehr zu erwarten"},
++    {1553, event_class_congestion, event_congestion_cleared, 1, "Volksfest, störungsfreier Verkehr"},
++    {1555, event_class_restriction, event_restriction_closed, 0, "wegen Volksfest gesperrt"},
++    {1556, event_class_delay, event_delay_delay, 0, "Volksfest, Zeitverlust"},
++    {1557, event_class_delay, event_delay_delay, 0, "Volksfest, es ist mit Zeitverlust zu rechnen"},
++    {1558, event_class_delay, event_delay_long_delay, 0, "Volksfest, großer Zeitverlust"},
++    {1559, event_class_restriction, event_restriction_closed, 0, "wegen Parade gesperrt"},
++    {1560, event_class_delay, event_delay_delay, 0, "Parade, Zeitverlust"},
++    {1561, event_class_delay, event_delay_delay, 0, "Parade, es ist mit Zeitverlust zu rechnen"},
++    {1562, event_class_delay, event_delay_long_delay, 0, "Parade, großer Zeitverlust"},
++    {1563, event_class_restriction, event_restriction_closed, 0, "wegen Streiks gesperrt"},
++    {1564, event_class_delay, event_delay_delay, 0, "Streik, Zeitverlust"},
++    {1565, event_class_delay, event_delay_delay, 0, "Streik, es ist mit Zeitverlust zu rechnen"},
++    {1566, event_class_delay, event_delay_long_delay, 0, "Streik, großer Zeitverlust"},
++    {1567, event_class_restriction, event_restriction_closed, 0, "wegen Demonstration gesperrt"},
++    {1568, event_class_delay, event_delay_delay, 0, "Demonstration, Zeitverlust"},
++    {1569, event_class_delay, event_delay_delay, 0, "Demonstration, es ist mit Zeitverlust zu rechnen"},
++    {1570, event_class_delay, event_delay_long_delay, 0, "Demonstration, großer Zeitverlust"},
++    {1571, event_class_congestion, event_congestion_stationary_traffic, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, (L) Stau"},
++    {1572, event_class_congestion, event_congestion_stationary_traffic, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, Staugefahr"},
++    {1573, event_class_congestion, event_congestion_queue, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, (L) stockender V"},
++    {1574, event_class_congestion, event_congestion_queue, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, Gefahr von stock"},
++    {1575, event_class_congestion, event_congestion_slow_traffic, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, (L) dichter Verk"},
++    {1576, event_class_congestion, event_congestion_slow_traffic, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, dichter Verkehr "},
++    {1577, event_class_congestion, event_congestion_heavy_traffic, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, (L) reger Verkeh"},
++    {1578, event_class_congestion, event_congestion_heavy_traffic, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, reger Verkehr zu"},
++    {1580, event_class_restriction, event_restriction_closed, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, Straße gesperrt"},
++    {1581, event_class_delay, event_delay_delay, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, Zeitverlust"},
++    {1582, event_class_delay, event_delay_delay, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, es ist mit Zeitv"},
++    {1583, event_class_delay, event_delay_long_delay, 0, "Beeinträchtigung durch Sicherungsmaßnahmen, großer Zeitverlu"},
++    {1586, event_class_congestion, event_congestion_cleared, 1, "Beeinträchtigung durch Sicherungsmaßnahmen, störungsfreier V"},
++    {1591, event_class_congestion, event_congestion_cleared, 1, "Information über Veranstaltung aufgehoben"},
++    {1601, event_class_delay, event_delay_delay, 0, "Zeitverlust"},
++    {1602, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 15 min"},
++    {1603, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 30 min"},
++    {1604, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 1 Stunde"},
++    {1605, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 2 Stunden"},
++    {1606, event_class_delay, event_delay_delay, 0, "Zeitverlust mehrere Stunden"},
++    {1607, event_class_delay, event_delay_delay, 0, "es ist mit Zeitverlust zu rechnen"},
++    {1608, event_class_delay, event_delay_long_delay, 0, "großer Zeitverlust"},
++    {1609, event_class_delay, event_delay_delay, 0, "Zeitverlust für Schwerverkehr"},
++    {1610, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 15 min für LKW"},
++    {1611, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 30 min für LKW"},
++    {1612, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 1 Stunde für LKW"},
++    {1613, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 2 Stunden für LKW"},
++    {1614, event_class_delay, event_delay_delay, 0, "Zeitverlust mehrere Stunden für LKW"},
++    {1621, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 5 min"},
++    {1622, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 10 min"},
++    {1623, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 20 min"},
++    {1624, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 25 min"},
++    {1625, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 40 min"},
++    {1626, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 50 min"},
++    {1627, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 90 min"},
++    {1628, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 3 Stunden"},
++    {1629, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 4 Stunden"},
++    {1630, event_class_delay, event_delay_delay, 0, "Zeitverlust bis zu 5 Stunden"},
++    {1631, event_class_delay, event_delay_long_delay, 0, "sehr großer Zeitverlust"},
++    {1632, event_class_delay, event_delay_delay, 0, "Zeitverlust unbestimmter Dauer"},
++    {1642, event_class_delay, event_delay_delay, 0, "Zeitverlust für LKW"},
++    {1643, event_class_delay, event_delay_delay, 0, "Zeitverlust für Busse"},
++    {1648, event_class_congestion, event_congestion_cleared, 1, "kein Zeitverlust mehr"},
++    {1650, event_class_delay, event_delay_delay, 0, "es kann zu Verzögerungen kommen"},
++    {1653, event_class_delay, event_delay_long_delay, 0, "es ist mit großem Zeitverlust zu rechnen"},
++    {1654, event_class_delay, event_delay_long_delay, 0, "es ist mit sehr großem Zeitverlust zu rechnen"},
++    {1657, event_class_delay, event_delay_delay, 0, "Störungen im Schienenverkehr, Zeitverlust"},
++    {1658, event_class_delay, event_delay_delay, 0, "Störungen im Busverkehr, Zeitverlust"},
++    {1663, event_class_congestion, event_congestion_cleared, 1, "kein Zeitverlust mehr zu erwarten"},
++    {1702, event_class_congestion, event_congestion_cleared, 1, "die Gefahr durch ein entgegenkommendes Fahrzeug besteht nich"},
++    {1711, event_class_congestion, event_congestion_cleared, 1, "die Gefahr durch Rettungsfahrzeuge besteht nicht mehr"},
++    {1712, event_class_congestion, event_congestion_cleared, 1, "Straße geräumt"},
++    {1740, event_class_congestion, event_congestion_slow_traffic, 0, "dichter Verkehr durch Schwertransport, Zeitverlust"},
++    {1741, event_class_congestion, event_congestion_slow_traffic, 0, "dichter Verkehr durch Fahrzeugkolonne, Zeitverlust"},
++    {1756, event_class_delay, event_delay_delay, 0, "Schwertransport, Zeitverlust"},
++    {1757, event_class_delay, event_delay_delay, 0, "Schwertransport, es ist mit Zeitverlust zu rechnen"},
++    {1758, event_class_delay, event_delay_long_delay, 0, "Schwertransport, großer Zeitverlust"},
++    {1759, event_class_delay, event_delay_delay, 0, "Kolonnenverkehr, Zeitverlust"},
++    {1760, event_class_delay, event_delay_delay, 0, "Kolonnenverkehr, es ist mit Zeitverlust zu rechnen"},
++    {1761, event_class_delay, event_delay_long_delay, 0, "Kolonnenverkehr, großer Zeitverlust"},
++    {1762, event_class_congestion, event_congestion_cleared, 1, "Verkehrsstörung beseitigt"},
++    {1769, event_class_congestion, event_congestion_cleared, 1, "Gefährdung durch Gefahrgutfahrzeug besteht nicht mehr"},
++    {1770, event_class_congestion, event_congestion_cleared, 1, "Kolonnenverkehr aufgelöst"},
++    {1771, event_class_congestion, event_congestion_cleared, 1, "Gefahr besteht nicht mehr"},
++    {1807, event_class_congestion, event_congestion_stationary_traffic, 0, "Ampelanlagen außer Betrieb, (L) Stau"},
++    {1808, event_class_congestion, event_congestion_stationary_traffic, 0, "Ampelanlagen außer Betrieb, Staugefahr"},
++    {1809, event_class_congestion, event_congestion_queue, 0, "Ampelanlagen außer Betrieb, (L) stockender Verkehr"},
++    {1810, event_class_congestion, event_congestion_queue, 0, "Ampelanlagen außer Betrieb, Gefahr von stockendem Verkehr"},
++    {1811, event_class_congestion, event_congestion_slow_traffic, 0, "Ampelanlagen außer Betrieb, (L) dichter Verkehr"},
++    {1812, event_class_congestion, event_congestion_slow_traffic, 0, "Ampelanlagen außer Betrieb, dichter Verkehr zu erwarten"},
++    {1813, event_class_congestion, event_congestion_heavy_traffic, 0, "Ampelanlagen außer Betrieb, (L) reger Verkehr"},
++    {1814, event_class_congestion, event_congestion_heavy_traffic, 0, "Ampelanlagen außer Betrieb, reger Verkehr zu erwarten"},
++    {1815, event_class_congestion, event_congestion_cleared, 1, "Ampelanlagen außer Betrieb, störungsfreier Verkehr"},
++    {1817, event_class_delay, event_delay_delay, 0, "Ampelanlagen außer Betrieb, Zeitverlust"},
++    {1818, event_class_delay, event_delay_delay, 0, "Ampelanlagen außer Betrieb, es ist mit Zeitverlust zu rechne"},
++    {1819, event_class_delay, event_delay_long_delay, 0, "Ampelanlagen außer Betrieb, großer Zeitverlust"},
++    {1820, event_class_congestion, event_congestion_stationary_traffic, 0, "Störung am Bahnübergang, (L) Stau"},
++    {1821, event_class_congestion, event_congestion_stationary_traffic, 0, "Störung am Bahnübergang, Staugefahr"},
++    {1822, event_class_congestion, event_congestion_queue, 0, "Störung am Bahnübergang, (L) stockender Verkehr"},
++    {1823, event_class_congestion, event_congestion_queue, 0, "Störung am Bahnübergang, Gefahr von stockendem Verkehr"},
++    {1824, event_class_congestion, event_congestion_slow_traffic, 0, "Störung am Bahnübergang, (L) dichter Verkehr"},
++    {1825, event_class_congestion, event_congestion_slow_traffic, 0, "Störung am Bahnübergang, dichter Verkehr zu erwarten"},
++    {1826, event_class_congestion, event_congestion_heavy_traffic, 0, "Störung am Bahnübergang, (L) reger Verkehr"},
++    {1827, event_class_congestion, event_congestion_heavy_traffic, 0, "Störung am Bahnübergang, reger Verkehr zu erwarten"},
++    {1828, event_class_congestion, event_congestion_cleared, 1, "Störung am Bahnübergang, störungsfreier Verkehr"},
++    {1830, event_class_delay, event_delay_delay, 0, "Störung am Bahnübergang, Zeitverlust"},
++    {1831, event_class_delay, event_delay_delay, 0, "Störung am Bahnübergang, es ist mit Zeitverlust zu rechnen"},
++    {1832, event_class_delay, event_delay_long_delay, 0, "Störung am Bahnübergang, großer Zeitverlust"},
++    {1852, event_class_congestion, event_congestion_cleared, 1, "vorübergehende Begrenzung der Breite besteht nicht mehr"},
++    {1858, event_class_delay, event_delay_delay, 0, "Schneeräumung, Zeitverlust"},
++    {1862, event_class_congestion, event_congestion_cleared, 1, "vorübergehende Beschränkung der Höhe besteht nicht mehr"},
++    {1868, event_class_delay, event_delay_delay, 0, "Ampelanlagen gestört, Zeitverlust"},
++    {1869, event_class_delay, event_delay_delay, 0, "Ampelanlagen gestört, es ist mit Zeitverlust zu rechnen"},
++    {1870, event_class_delay, event_delay_long_delay, 0, "Ampelanlagen gestört, großer Zeitverlust"},
++    {1873, event_class_congestion, event_congestion_cleared, 1, "vorübergehende Beschränkung des zulässigen Gesamtgewichts be"},
++    {1874, event_class_congestion, event_congestion_cleared, 1, "vorübergehende Beschränkung der Achslast besteht nicht mehr"},
++    {1876, event_class_delay, event_delay_delay, 0, "provisorische Ampelanlage defekt, Zeitverlust"},
++    {1877, event_class_delay, event_delay_delay, 0, "provisorische Ampelanlage defekt, es ist mit Zeitverlust zu "},
++    {1878, event_class_delay, event_delay_long_delay, 0, "provisorische Ampelanlage defekt, großer Zeitverlust"},
++    {1880, event_class_delay, event_delay_delay, 0, "wegen Ausfall des Verkehrsrechners ist der Verkehrsablauf ge"},
++    {1882, event_class_congestion, event_congestion_cleared, 1, "vorübergehende Beschränkung der Länge besteht nicht mehr"},
++    {1884, event_class_delay, event_delay_delay, 0, "wegen Ausfall des Verkehrsrechners ist der Verkehrsablauf ge"},
++    {1885, event_class_delay, event_delay_long_delay, 0, "wegen Ausfall des Verkehrsrechners ist der Verkehrsablauf ge"},
++    {1886, event_class_congestion, event_congestion_cleared, 1, "normale Parkregelung aufgehoben"},
++    {1925, event_class_congestion, event_congestion_cleared, 1, "störungsfreier P+R-Betrieb"},
++    {1928, event_class_congestion, event_congestion_cleared, 1, "besondere Parkregelung aufgehoben"},
++    {1955, event_class_congestion, event_congestion_cleared, 1, "Hinweis auf das Hörfunkprogramm nicht mehr gültig"},
++    {1956, event_class_congestion, event_congestion_cleared, 1, "Hinweise auf andere TMC-Dienste nicht mehr gültig"},
++    {1957, event_class_congestion, event_congestion_cleared, 1, "frühere Aussagen über diesen oder andere TMC-Dienste sind ni"},
++    {1982, event_class_restriction, event_restriction_lane_closed, 0, "Busspur gesperrt"},
++    {1985, event_class_congestion, event_congestion_cleared, 1, "Überholverbot aufgehoben"},
++    {1990, event_class_restriction, event_restriction_closed, 0, "Parkplatz geschlossen"},
++    {2000, event_class_restriction, event_restriction_closed, 0, "wegen Smog-Alarms gesperrt"},
++    {2006, event_class_restriction, event_restriction_closed, 0, "gesperrt für Fahrzeuge mit weniger als 3 Insassen"},
++    {2007, event_class_restriction, event_restriction_closed, 0, "gesperrt für Fahrzeuge mit nur einem Insassen"},
++};

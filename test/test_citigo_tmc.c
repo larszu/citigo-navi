@@ -32,6 +32,19 @@ int main(void) {
     /* Ringpuffer läuft über ohne Fehler */
     { int i, n = 0; for (i = 0; i < 200; i++) n += tmc_gruppe(&t, 1, b8(1, 1), c_ein(0, 0, 0, 115), (unsigned)(1000 + i), 400 + i * 0.1, &m); OK(n == 200); }
     OK(t.meldungen == 204);   /* 101@10, 101@200, Gegenrichtung, Mehrgruppe + 200 */
+    /* Echte Mitschnitte aus redsea/test/components-tmc.cc (windytan/redsea, MIT) mit dortigen Sollwerten */
+    tmc_init(&t);
+    OK(!tmc_gruppe(&t, 0x9602, 0x3410, 0x0267, 0xCD46, 0, &m)); OK(t.ltn == 9);
+    OK(!tmc_gruppe(&t, 0x9602, 0x3410, 0x5B49, 0xCD46, 0, &m)); OK(t.ltn == 9);       /* Variante 1 ändert LTN nicht */
+    OK(tmc_gruppe(&t, 0x9602, 0x8405, 0xC852, 0x2550, 1, &m));
+    OK(m.ereignis == 82 && m.ort == 9552 && m.richtung == 1 && m.ausdehnung == 1 && m.mehrgruppe);  /* extent "-1" */
+    OK(!tmc_gruppe(&t, 0x9602, 0x8405, 0x48F4, 0x0000, 1, &m));                           /* Folgegruppe */
+    OK(tmc_gruppe(&t, 0x9602, 0x8406, 0xD2BD, 0x06DB, 2, &m));
+    OK(m.ereignis == 701 && m.ort == 1755 && m.richtung == 1 && m.ausdehnung == 2);           /* extent "-2" */
+    tmc_init(&t);
+    OK(!tmc_gruppe(&t, 0xA502, 0x3410, 0x0064, 0xCD46, 0, &m)); OK(t.ltn == 1);
+    OK(tmc_gruppe(&t, 0xA502, 0x8405, 0xC201, 0x7BEB, 1, &m));
+    OK(m.ereignis == 513 && m.ort == 31723 && m.richtung == 1 && m.ausdehnung == 0);          /* extent "-0" */
     printf("alle Tests gruen\n");
     return 0;
 }

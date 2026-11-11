@@ -45,6 +45,9 @@ OSD_BLOCK = f"""<!-- citigo-navi: eigene Bedienelemente -->
 \t\t<osd type="text" label="${{navigation.item.destination_time[arrival]}}   ${{navigation.item.destination_length[named]}}" x="0" y="-36" w="436" h="36" font_size="280" background_color="{WEISS}" text_color="{DUNKEL}" enable_expression="{NAV}"/>
 \t\t<osd type="button" src="gui_stop" command="gui.abort_navigation()" x="-44" y="-36" w="36" h="36" use_overlay="true" enable_expression="{NAV}"/>
 \t\t<osd type="toggle_announcer" icon_src="%s" x="-52" y="72" w="44" h="44" enable_expression="{NAV}"/>
+\t\t<!-- Verkehrshinweis mit „Ignorieren" (Standard: Route wird angepasst, wie bei gängigen Karten-Apps) -->
+\t\t<osd type="text" label="${{navit.message}}" x="0" y="64" w="380" h="40" font_size="240" align="4" background_color="{WEISS}" text_color="{DUNKEL}" enable_expression="navit.message"/>
+\t\t<osd type="text" label="Ignorieren" command="citigo_tmc_ignorieren()" x="380" y="64" w="100" h="40" font_size="240" background_color="#5f6368" text_color="#ffffff" enable_expression="navit.message"/>
 \t\t<!-- immer: Zoom rechts, Zurückzentrieren wenn verschoben -->
 \t\t<osd type="button" src="gui_zoom_in" command="zoom_in()" x="-52" y="122" w="44" h="44" use_overlay="true"/>
 \t\t<osd type="button" src="gui_zoom_out" command="zoom_out()" x="-52" y="170" w="44" h="44" use_overlay="true"/>
@@ -98,6 +101,12 @@ def patch_config(xml: str) -> str:
 \t\t\t<roadprofile item_types="ferry" speed="15"/>
 \t\t"""
     xml = xml.replace(alt_car, neu_car, 1)
+    # TMC-Verkehrsmeldungen über den UKW-Empfänger (offline); Ortstabelle auf der SD-Karte
+    if '<traffic type="null"/>' not in xml:
+        sys.exit("Konfiguration: <traffic type=\"null\"/> nicht gefunden")
+    xml = xml.replace('<traffic type="null"/>', r'<traffic type="citigo_tmc" data="\Storage Card\navit\tmc_de.bin"/>', 1)
+    # Hinweise (z. B. "Stau A5 ... - Route wird angepasst") 20 s sichtbar lassen
+    xml = xml.replace('<navit center=', '<navit message_maxage="20" center=', 1)
     # Bedienung nach Art der bekannten Web-Karten-Apps (480x272, Finger im Auto):
     # ohne Route: Suchleiste „Wohin?" + Menü oben, runde Zoomknöpfe rechts, aktuelle Straße unten
     # mit Route: grünes Abbiegebanner oben, Ankunft/Restweg + Beenden unten
@@ -126,7 +135,7 @@ def patch_config(xml: str) -> str:
 \t\t\t</a>
 \t\t\t"""
     xml = xml.replace("<a name='Actions'>", wohin + "<a name='Actions'>", 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"'):
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     return xml
@@ -202,6 +211,8 @@ def main() -> int:
         print("Hinweis: assets/icon_navit-app.png fehlt")
 
     CARD.mkdir(parents=True, exist_ok=True)
+    if not (ROOT / "karten" / "tmc_de.bin").exists():
+        print("Hinweis: karten/tmc_de.bin fehlt (scripts/lcl-umwandeln.py) -> auf SD \\navit\\")
     for t in MAP_TEILE:
         karte = ROOT / "karten" / f"{t}.bin"
         if not karte.exists():

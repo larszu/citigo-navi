@@ -19,8 +19,8 @@ from pathlib import Path
 
 
 def tabelle(ordner: Path, name: str):
-    with open(ordner / f"{name}.DAT", encoding="latin-1", newline="") as f:
-        text = f.read().lstrip("﻿").lstrip("ï»¿")
+    with open(ordner / f"{name}.DAT", encoding="utf-8-sig", newline="") as f:
+        text = f.read()
     return list(csv.DictReader(text.splitlines(), delimiter=";"))
 
 

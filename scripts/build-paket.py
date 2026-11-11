@@ -45,10 +45,10 @@ def patch_config(xml: str) -> str:
     # Sprachausgabe: eingebautes eSpeak, Deutsch
     xml = re.sub(r'<speech type="cmdline"[^>]*/>',
                  '<speech type="espeak" language="de" cps="15"/>', xml, count=1)
-    # GPS-Mitschnitt: nur SD-Karte, eine GPX-Datei pro Tag (Ordner legt build/deploy an)
+    # GPS-Mitschnitt: bewusst AUS (Lars, 11.11.2026). Pfad bleibt nur als Vorlage.
     xml = xml.replace(
         '<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,profilename,position_radius" data="track_%Y%m%d-%%i.gpx" flush_size="1000" flush_time="30"/>',
-        r'<log enabled="yes" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,position_radius" data="\Storage Card\citigo-log\gps\track_%Y%m%d-%%i.gpx" flush_size="4000" flush_time="60"/>')
+        r'<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,position_radius" data="\Storage Card\citigo-log\gps\track_%Y%m%d-%%i.gpx" flush_size="4000" flush_time="60"/>')
     # Große Bedienelemente für 480x272 im Auto
     xml = xml.replace('<gui type="internal" enabled="yes">',
                       '<gui type="internal" enabled="yes" font_size="280" icon_xs="32" icon_s="48" icon_l="64">', 1)

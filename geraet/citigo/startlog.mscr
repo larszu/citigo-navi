@@ -1,0 +1,53 @@
+# Startprotokoll fuer das Citigo-Navi (citigo-navi)
+# Eigener Prozess, vom Startskript per Run() gestartet. Fehler hier stoppen den Geraetestart nicht.
+# Schreibt NUR auf die SD-Karte, NUR Uhrzeit + Programmteile (keine FIN, keine Positionen, keine Kontakte).
+# Groesse: max. 64 KB, dann einmal nach .alt rotiert -> hoechstens ~128 KB.
+ErrorLevel("off")
+
+Karte = "\Storage Card"
+Ordner = "\Storage Card\citigo-log"
+Datei = "\Storage Card\citigo-log\start.log"
+Grenze = 65536
+
+# bis zu 30 s auf die SD-Karte warten; ohne Karte: nichts schreiben
+Warte = 0
+While ( NOT DirExists(Karte) AND Warte < 30 )
+  Sleep(1000)
+  Warte = Warte + 1
+EndWhile
+If ( NOT DirExists(Karte) )
+  Exit
+EndIf
+
+If ( NOT DirExists(Ordner) )
+  MkDir(Ordner)
+EndIf
+If ( FileExists(Datei) )
+  If ( FileSize(Datei) > Grenze )
+    Delete(Datei & ".alt")
+    Rename(Datei, Datei & ".alt")
+  EndIf
+EndIf
+
+Zeile = FormatTime("Y-m-d H:i:s") & " START Karte nach " & Warte & " s"
+WriteFile(Datei, Zeile & "^LF^", TRUE)
+
+# 3 Minuten lang alle 5 s melden, sobald sich etwas aendert
+Teile = Array("BTCore.exe", "PhoneApplication.exe", "VwUserShell.exe", "VwCommunicationExe.exe", "MediaPlayer.exe", "navit.exe")
+Alt = ""
+Runde = 0
+While ( Runde < 36 )
+  Stand = ""
+  ForEach Teil in Values(Teile)
+    If ( ProcExists(Teil) )
+      Stand = Stand & " " & Teil
+    EndIf
+  EndForEach
+  If ( Stand ne Alt )
+    WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " laeuft:" & Stand & "^LF^", TRUE)
+    Alt = Stand
+  EndIf
+  Sleep(5000)
+  Runde = Runde + 1
+EndWhile
+WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " ENDE" & "^LF^", TRUE)

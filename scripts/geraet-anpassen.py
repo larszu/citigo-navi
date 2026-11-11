@@ -42,11 +42,17 @@ def main():
     # Startprotokoll
     shutil.rmtree(ziel / "citigo", ignore_errors=True)
     (ziel / "citigo").mkdir()
-    for f in (ROOT / "geraet" / "citigo").iterdir():
+    quelle = ROOT / "geraet" / "citigo"
+    for f in sorted(quelle.rglob("*")):
+        rel = f.relative_to(quelle)
+        if f.is_dir():
+            (ziel / "citigo" / rel).mkdir(parents=True, exist_ok=True)
+            continue
         data = f.read_bytes()
-        if f.suffix.lower() == ".mscr":   # nur Skripte auf CRLF, Programme unverändert
+        if f.suffix.lower() in (".mscr", ".ini"):   # Text auf CRLF, Programme und Bilder unverändert
             data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-        (ziel / "citigo" / f.name).write_bytes(data)
+        (ziel / "citigo" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (ziel / "citigo" / rel).write_bytes(data)
     if ZEILE not in start:
         anker = 'ErrorLevel ( "syntax" )\r\n'
         if anker not in start:

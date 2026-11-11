@@ -8,3 +8,5 @@ skin-extrakt/
 src/
 tools/
 skin-neu/
+geraet/start/*.exe
+geraet/start/daten/

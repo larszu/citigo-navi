@@ -191,7 +191,7 @@
              tm_item_add_message_data(item, this_->id, speed, delay, data->attrs, route);
  
 --- a/navit/navit.c	2026-02-08 21:52:36
-+++ navit/navit.c	2026-11-12 00:04:44
++++ navit/navit.c	2026-11-12 00:33:49
 @@ -53,6 +53,7 @@
  #include "speech.h"
  #include "sunriset.h"
@@ -200,28 +200,36 @@
  #include "traffic.h"
  #include "transform.h"
  #include "util.h"
-@@ -852,6 +853,12 @@
+@@ -851,7 +852,19 @@
+         this_->vehicle->follow_curr = this_->vehicle->follow;
      } else
          navit_zoom_out(this_, 2, NULL);
- }
++}
++/* citigo-navi: Startbildschirm „Citigo Start" nach vorn */
++static int navit_cmd_citigo_home(struct navit *this_, char *cmd, struct attr **in, struct attr ***out) {
++    citigo_navit_home();
++    return 0;
++}
++
 +/* citigo-navi: OSD-Knopf „Ignorieren" bei TMC-Hinweisen */
 +static int navit_cmd_citigo_tmc_ignorieren(struct navit *this_, char *cmd, struct attr **in, struct attr ***out) {
 +    citigo_navit_tmc_ignorieren();
 +    return 0;
-+}
+ }
 +
  static int navit_cmd_zoom_in(struct navit *this_, char *cmd, struct attr **in, struct attr ***out) {
  
      navit_zoom_in_cursor(this_, 2);
-@@ -1425,6 +1432,7 @@
+@@ -1425,6 +1438,8 @@
  
  static struct command_table commands[] = {
      {"zoom_in",                    command_cast(navit_cmd_zoom_in)                   },
 +    {"citigo_tmc_ignorieren",      command_cast(navit_cmd_citigo_tmc_ignorieren)     },
++    {"citigo_home",                command_cast(navit_cmd_citigo_home)               },
      {"zoom_out",                   command_cast(navit_cmd_zoom_out)                  },
      {"zoom_to_route",              command_cast(navit_cmd_zoom_to_route)             },
      {"say",                        command_cast(navit_cmd_say)                       },
-@@ -3305,6 +3313,8 @@
+@@ -3305,6 +3320,8 @@
          else
              route_set_position(this_->route, &cursor_pc);
      }
@@ -230,7 +238,7 @@
      callback_list_call_attr_0(this_->attr_cbl, attr_position);
      navit_textfile_debug_log(this_, "type=trackpoint_tracked");
      if (this_->ready == 3) {
-@@ -3807,6 +3817,7 @@
+@@ -3807,6 +3824,7 @@
  
  void navit_destroy(struct navit *this_) {
      dbg(lvl_debug, "enter %p", this_);
@@ -238,6 +246,26 @@
      GList *mapsets;
      struct map *map;
      struct attr attr;
+--- a/navit/navigation.c	2026-02-08 21:52:36
++++ navit/navigation.c	2026-11-11 23:13:52
+@@ -25,6 +25,7 @@
+ #include <glib.h>
+ #include "debug.h"
+ #include "profile.h"
++#include "citigo_navit.h"
+ #include "navigation.h"
+ #include "coord.h"
+ #include "item.h"
+@@ -3984,7 +3985,8 @@
+         this_->attr_next=attr_destination_time;
+         return 1;
+     case attr_destination_time:
+-        attr->u.num=itm->dest_time;
++        /* citigo-navi: Restzeit mit Live-Faktor (tatsächlicher Fortschritt vs. Vorhersage) */
++        attr->u.num=(long)(itm->dest_time * citigo_navit_eta_faktor());
+         this_->attr_next=attr_street_name;
+         return 1;
+     case attr_street_name:
 --- a/navit/CMakeLists.txt	2026-02-08 21:52:36
 +++ navit/CMakeLists.txt	2026-11-12 00:09:55
 @@ -11,7 +11,7 @@
@@ -259,9 +287,559 @@
  add_module(traffic/traff_android "Default" FALSE)
  add_module(vehicle/android "Default" FALSE)
  add_module(vehicle/iphone "Default" FALSE)
+--- a/navit/gui/internal/gui_internal.c	2026-02-08 21:52:36
++++ navit/gui/internal/gui_internal.c	2026-11-11 23:40:04
+@@ -2463,8 +2463,9 @@
+ }
+ 
+ static void gui_internal_setup(struct gui_priv *this) {
+-    struct color cbh = {0x9fff, 0x9fff, 0x9fff, 0xffff};
+-    struct color cf = {0xbfff, 0xbfff, 0xbfff, 0xffff};
++    /* citigo-navi: Fahrzeug-Look - Auswahl in Akzentgrün, Rahmen dezent */
++    struct color cbh = {0x4b4b, 0xa8a8, 0x2e2e, 0xffff};
++    struct color cf = {0x3a3a, 0x4444, 0x5050, 0xffff};
+     struct graphics *gra = this->gra;
+     unsigned char *buffer;
+     char *gui_file;
+--- a/navit/vehicle/wince/vehicle_wince.c	2026-02-08 21:52:36
++++ navit/vehicle/wince/vehicle_wince.c	2026-11-11 22:49:06
+@@ -344,8 +344,66 @@
+     RegCloseKey(hkResult);
+     return 0;
+ }
++
++
++/*
++ * citigo-navi: Stellt Datum und Uhrzeit des Geräts aus einem gültigen $GPRMC.
++ * - Zeitzone einmalig auf Mitteleuropa mit Sommerzeit (letzter So. März 2:00 / letzter So. Okt. 3:00).
++ * - Uhr beim ersten gültigen Fix, danach höchstens einmal pro Stunde (GetTickCount).
++ * - Unplausible Daten (Jahr < 2024) werden verworfen: alte GPS-Module melden nach der
++ *   Wochenzähler-Wende (GPS week rollover) mitunter Daten von vor 20 Jahren.
++ */
++static void citigo_set_clock_from_rmc(const char *t, const char *d) {
++    static int tz_done = 0;
++    static DWORD last_set = 0;
++    static int ever_set = 0;
++    int hh, mi, ss, dd, mo, yy;
++    SYSTEMTIME st;
+ 
++    if (!t || !d || strlen(t) < 6 || strlen(d) < 6)
++        return;
++    if (ever_set && (GetTickCount() - last_set) < 3600000)
++        return;
++    if (sscanf(t, "%2d%2d%2d", &hh, &mi, &ss) != 3 || sscanf(d, "%2d%2d%2d", &dd, &mo, &yy) != 3)
++        return;
++    yy += 2000;
++    if (yy < 2024 || mo < 1 || mo > 12 || dd < 1 || dd > 31 || hh > 23 || mi > 59 || ss > 60)
++        return;
+ 
++    if (!tz_done) {
++        TIME_ZONE_INFORMATION tz;
++        memset(&tz, 0, sizeof(tz));
++        tz.Bias = -60;                      /* UTC+1 */
++        tz.StandardBias = 0;
++        tz.DaylightBias = -60;              /* Sommerzeit UTC+2 */
++        tz.StandardDate.wMonth = 10;        /* letzter Sonntag im Oktober, 3:00 */
++        tz.StandardDate.wDayOfWeek = 0;
++        tz.StandardDate.wDay = 5;
++        tz.StandardDate.wHour = 3;
++        tz.DaylightDate.wMonth = 3;         /* letzter Sonntag im März, 2:00 */
++        tz.DaylightDate.wDayOfWeek = 0;
++        tz.DaylightDate.wDay = 5;
++        tz.DaylightDate.wHour = 2;
++        wcscpy(tz.StandardName, L"W. Europe Standard Time");
++        wcscpy(tz.DaylightName, L"W. Europe Daylight Time");
++        SetTimeZoneInformation(&tz);
++        tz_done = 1;
++    }
++
++    memset(&st, 0, sizeof(st));
++    st.wYear = yy;
++    st.wMonth = mo;
++    st.wDay = dd;
++    st.wHour = hh;
++    st.wMinute = mi;
++    st.wSecond = ss > 59 ? 59 : ss;
++    if (SetSystemTime(&st)) {               /* SetSystemTime erwartet UTC, GPS liefert UTC */
++        last_set = GetTickCount();
++        ever_set = 1;
++        dbg(lvl_debug, "citigo-navi: Uhr aus GPS gestellt %04d-%02d-%02d %02d:%02d:%02d UTC", yy, mo, dd, hh, mi, ss);
++    }
++}
++
+ /**
+ * @brief This is a callback function, called when the fix timeout
+ * 		is done. Set the position to invalid.
+@@ -585,6 +643,9 @@
+                 strncpy(priv->fixtime, item[1], sizeof(priv->fixtime));
+             }
+ 
++            /* citigo-navi: Systemuhr aus GPS stellen (Navigon tat das bisher, Navit nicht). */
++            citigo_set_clock_from_rmc(item[1], item[9]);
++
+             dbg(lvl_info, "latitude '%2.4f' longitude %2.4f", priv->geo.lat, priv->geo.lng);
+ 
+         } else {
+--- a/navit/citigo_lernen.c	1970-01-01 01:00:00
++++ navit/citigo_lernen.c	2026-11-12 00:20:05
+@@ -0,0 +1,144 @@
++/* citigo-navi: persönliches Fahrprofil, siehe citigo_lernen.h */
++#include <stdio.h>
++#include <string.h>
++#include "citigo_lernen.h"
++#if defined(_WIN32_WCE) || defined(UNDER_CE) || defined(WINCE)
++#include <windows.h>
++/* Windows CE kennt kein remove(); DeleteFileW mit umgewandeltem Pfad */
++static int cl_loeschen(const char *pfad) {
++    wchar_t w[512];
++    if (!MultiByteToWideChar(CP_ACP, 0, pfad, -1, w, 512))
++        return -1;
++    return DeleteFileW(w) ? 0 : -1;
++}
++#else
++static int cl_loeschen(const char *pfad) {
++    return remove(pfad);
++}
++#endif
++
++#define CL_MAGIC 0x31504c43u /* "CLP1" */
++
++int cl_fenster(int wochentag, int stunde) {
++    int wochenende = (wochentag == 0 || wochentag == 6);
++    int f;
++    if (stunde < 6) f = 0;          /* Nacht */
++    else if (stunde < 9) f = 1;     /* Berufsverkehr früh */
++    else if (stunde < 15) f = 2;    /* Tag */
++    else if (stunde < 19) f = 3;    /* Berufsverkehr spät */
++    else if (stunde < 22) f = 4;    /* Abend */
++    else f = 5;                     /* spät */
++    return wochenende * 6 + f;
++}
++
++void cl_init(struct cl_profil *p) {
++    memset(p, 0, sizeof(*p));
++    p->magic = CL_MAGIC;
++}
++
++void cl_messung(struct cl_profil *p, int k, int fenster, double v_kmh, double dt_s) {
++    if (k < 0 || k >= CL_KLASSEN || fenster < 0 || fenster >= CL_FENSTER)
++        return;
++    /* Lücken (Tunnel, Pause, Neustart) nicht mitzählen; Stillstand im Verkehr aber schon */
++    if (dt_s <= 0 || dt_s > 5.0)
++        return;
++    if (v_kmh < 0 || v_kmh > 200)
++        return;
++    p->z[k][fenster].sekunden += dt_s;
++    p->z[k][fenster].km += v_kmh * dt_s / 3600.0;
++}
++
++double cl_mittel(const struct cl_profil *p, int k, int fenster) {
++    const struct cl_zelle *z;
++    if (k < 0 || k >= CL_KLASSEN || fenster < 0 || fenster >= CL_FENSTER)
++        return 0;
++    z = &p->z[k][fenster];
++    if (z->sekunden < CL_MIN_S)
++        return 0;
++    return z->km / z->sekunden * 3600.0;
++}
++
++int cl_geschwindigkeit(const struct cl_profil *p, int k, int fenster, int vorgabe_kmh) {
++    double m = cl_mittel(p, k, fenster), w, v;
++    if (m <= 0)
++        return vorgabe_kmh;
++    w = p->z[k][fenster].sekunden / (p->z[k][fenster].sekunden + CL_VERTRAUEN_S);
++    v = (1.0 - w) * vorgabe_kmh + w * m;
++    if (v < 3) v = 3;   /* nie "unpassierbar" machen */
++    return (int)(v + 0.5);
++}
++
++int cl_laden(struct cl_profil *p, const char *pfad) {
++    FILE *f = fopen(pfad, "rb");
++    struct cl_profil tmp;
++    if (!f)
++        return 0;
++    if (fread(&tmp, sizeof(tmp), 1, f) != 1 || tmp.magic != CL_MAGIC) {
++        fclose(f);
++        return 0;
++    }
++    fclose(f);
++    *p = tmp;
++    return 1;
++}
++
++int cl_speichern(const struct cl_profil *p, const char *pfad) {
++    /* erst Zwischendatei, dann umbenennen: Stromausfall beim Schreiben zerstört das Profil nicht */
++    char tmp[512];
++    FILE *f;
++    if (strlen(pfad) > sizeof(tmp) - 5)
++        return 0;
++    sprintf(tmp, "%s.neu", pfad);
++    f = fopen(tmp, "wb");
++    if (!f)
++        return 0;
++    if (fwrite(p, sizeof(*p), 1, f) != 1) {
++        fclose(f);
++        cl_loeschen(tmp);
++        return 0;
++    }
++    fclose(f);
++    cl_loeschen(pfad);
++    return rename(tmp, pfad) == 0;
++}
++
++/* --- Live-Korrektur der Ankunftszeit --- */
++#define CL_ETA_FENSTER_S 120.0
++#define CL_ETA_GLAETTUNG 0.3
++
++void cl_eta_reset(struct cl_eta *e) {
++    e->t0 = 0;
++    e->rest0 = 0;
++    e->faktor = 1.0;
++    e->aktiv = 0;
++}
++
++void cl_eta_update(struct cl_eta *e, double t, double rest) {
++    double verstrichen, fortschritt, r;
++    if (rest <= 0) {
++        cl_eta_reset(e);
++        return;
++    }
++    if (!e->aktiv || rest > e->rest0 + 60) {   /* Start oder Neuberechnung mit längerer Route */
++        e->t0 = t;
++        e->rest0 = rest;
++        e->aktiv = 1;
++        return;
++    }
++    verstrichen = t - e->t0;
++    if (verstrichen < CL_ETA_FENSTER_S)
++        return;
++    fortschritt = e->rest0 - rest;
++    if (fortschritt > 10) {
++        r = verstrichen / fortschritt;
++        if (r < 0.75) r = 0.75;
++        if (r > 1.8) r = 1.8;
++        e->faktor = (1.0 - CL_ETA_GLAETTUNG) * e->faktor + CL_ETA_GLAETTUNG * r;
++    }
++    e->t0 = t;
++    e->rest0 = rest;
++}
++
++double cl_eta_faktor(const struct cl_eta *e) {
++    return e->aktiv ? e->faktor : 1.0;
++}
+--- a/navit/citigo_lernen.h	1970-01-01 01:00:00
++++ navit/citigo_lernen.h	2026-11-11 23:12:48
+@@ -0,0 +1,66 @@
++/*
++ * citigo-navi: persönliches Fahrprofil und Live-Korrektur der Ankunftszeit.
++ *
++ * Lernt je Straßenklasse und Zeitfenster (werktags/Wochenende x 6) die tatsächlich gefahrene
++ * Durchschnittsgeschwindigkeit inkl. Ampeln/Stau. Gespeichert werden NUR Summen
++ * (Sekunden, Kilometer) - keine Orte, keine Zeitpunkte, keine Strecken.
++ *
++ * Reine Logik ohne Navit-Abhängigkeiten (am Mac testbar, siehe test/test_citigo_lernen.c).
++ */
++#ifndef CITIGO_LERNEN_H
++#define CITIGO_LERNEN_H
++
++#define CL_KLASSEN 14
++#define CL_FENSTER 12 /* 2 Tagesarten x 6 Zeitfenster */
++
++/* Straßenklassen (Reihenfolge = Index in der Tabelle) */
++enum cl_klasse {
++    CL_STREET_0, CL_STREET_1_CITY, CL_STREET_2_CITY, CL_STREET_3_CITY, CL_STREET_4_CITY, CL_HIGHWAY_CITY,
++    CL_STREET_1_LAND, CL_STREET_2_LAND, CL_STREET_3_LAND, CL_STREET_4_LAND, CL_STREET_N_LANES,
++    CL_HIGHWAY_LAND, CL_RAMP, CL_ROUNDABOUT, CL_KEINE = -1
++};
++
++struct cl_zelle {
++    double sekunden;
++    double km;
++};
++
++struct cl_profil {
++    unsigned int magic;   /* 'CLP1' */
++    struct cl_zelle z[CL_KLASSEN][CL_FENSTER];
++};
++
++/* Zeitfenster aus Wochentag (0=So..6=Sa) und Stunde (0..23) */
++int cl_fenster(int wochentag, int stunde);
++
++void cl_init(struct cl_profil *p);
++
++/* Eine Messung: dt Sekunden auf Klasse k mit Geschwindigkeit v (km/h). Unplausibles wird verworfen. */
++void cl_messung(struct cl_profil *p, int k, int fenster, double v_kmh, double dt_s);
++
++/* Geschwindigkeit für die Routenberechnung: Vorgabe, gleitend ersetzt durch Gelerntes.
++ * Gewicht = sek / (sek + CL_VERTRAUEN_S); unter CL_MIN_S Messdauer bleibt die Vorgabe. */
++#define CL_MIN_S 300.0
++#define CL_VERTRAUEN_S 1800.0
++int cl_geschwindigkeit(const struct cl_profil *p, int k, int fenster, int vorgabe_kmh);
++
++/* Gelerntes Mittel (km/h) oder 0, wenn zu wenig Daten */
++double cl_mittel(const struct cl_profil *p, int k, int fenster);
++
++int cl_laden(struct cl_profil *p, const char *pfad);
++int cl_speichern(const struct cl_profil *p, const char *pfad);
++
++/* --- Live-Korrektur der Ankunftszeit ---
++ * Vergleicht verstrichene Zeit mit dem vorhergesagten Rückgang der Restzeit.
++ * faktor > 1: langsamer als vorhergesagt. Geglättet, begrenzt auf 0.75..1.8. */
++struct cl_eta {
++    double t0, rest0;     /* Startpunkt des Messfensters (s, s) */
++    double faktor;
++    int aktiv;
++};
++void cl_eta_reset(struct cl_eta *e);
++/* t = monotone Zeit in s, rest = vorhergesagte Restzeit in s (Navit dest_time/10) */
++void cl_eta_update(struct cl_eta *e, double t, double rest);
++double cl_eta_faktor(const struct cl_eta *e);
++
++#endif
+--- a/navit/citigo_segmente.c	1970-01-01 01:00:00
++++ navit/citigo_segmente.c	2026-11-12 00:20:05
+@@ -0,0 +1,183 @@
++/* citigo-navi: Lernen je Straßenabschnitt, siehe citigo_segmente.h */
++#include <stdio.h>
++#include <string.h>
++#include "citigo_segmente.h"
++
++#if defined(_WIN32_WCE) || defined(UNDER_CE) || defined(WINCE)
++#include <windows.h>
++static int cs_loeschen_datei(const char *pfad) {
++    wchar_t w[512];
++    if (!MultiByteToWideChar(CP_ACP, 0, pfad, -1, w, 512))
++        return -1;
++    return DeleteFileW(w) ? 0 : -1;
++}
++#else
++static int cs_loeschen_datei(const char *pfad) {
++    return remove(pfad);
++}
++#endif
++
++#define CS_MAGIC 0x31534743u /* "CGS1" */
++
++int cs_fenster(int f12) {
++    if (f12 >= 6) return 3;      /* Wochenende */
++    if (f12 == 1) return 0;      /* werktags 6-9 */
++    if (f12 == 3) return 1;      /* werktags 15-19 */
++    return 2;                    /* werktags sonst */
++}
++
++void cs_init(struct cs_tabelle *t) {
++    memset(t, 0, sizeof(*t));
++}
++
++unsigned int cs_hash_text(const char *s) {
++    unsigned int h = 2166136261u;   /* FNV-1a */
++    while (s && *s) {
++        h ^= (unsigned char)*s++;
++        h *= 16777619u;
++    }
++    return h;
++}
++
++static unsigned int cs_hash(struct cs_schluessel k) {
++    unsigned int h = k.karte * 2654435761u;
++    h ^= k.hi * 2246822519u + (h << 6) + (h >> 2);
++    h ^= k.lo * 3266489917u + (h << 6) + (h >> 2);
++    return h;
++}
++
++static int cs_gleich(struct cs_schluessel a, struct cs_schluessel b) {
++    return a.karte == b.karte && a.hi == b.hi && a.lo == b.lo;
++}
++
++/* Index des Eintrags oder des ersten freien Platzes; -1 wenn voll und nicht gefunden */
++static int cs_suche(const struct cs_tabelle *t, struct cs_schluessel k) {
++    unsigned int i = cs_hash(k) & (CS_KAPAZITAET - 1), n;
++    for (n = 0; n < CS_KAPAZITAET; n++) {
++        const struct cs_eintrag *e = &t->e[i];
++        if (!e->belegt || cs_gleich(e->k, k))
++            return (int)i;
++        i = (i + 1) & (CS_KAPAZITAET - 1);
++    }
++    return -1;
++}
++
++void cs_messung(struct cs_tabelle *t, struct cs_schluessel k, int fenster, double v_kmh, double dt_s) {
++    int i;
++    struct cs_eintrag *e;
++    if (fenster < 0 || fenster >= CS_FENSTER || dt_s <= 0 || dt_s > 5.0 || v_kmh < 0 || v_kmh > 200)
++        return;
++    i = cs_suche(t, k);
++    if (i < 0)
++        return;
++    e = &t->e[i];
++    if (!e->belegt) {
++        if (t->anzahl >= CS_MAX_FUELLUNG)
++            return;
++        memset(e, 0, sizeof(*e));
++        e->k = k;
++        e->belegt = 1;
++        t->anzahl++;
++    }
++    e->sek[fenster] += (float)dt_s;
++    e->km[fenster] += (float)(v_kmh * dt_s / 3600.0);
++}
++
++int cs_geschwindigkeit(const struct cs_tabelle *t, struct cs_schluessel k, int fenster, int basis_kmh) {
++    int i;
++    const struct cs_eintrag *e;
++    double s, m, w, v;
++    if (fenster < 0 || fenster >= CS_FENSTER)
++        return basis_kmh;
++    i = cs_suche(t, k);
++    if (i < 0 || !t->e[i].belegt)
++        return basis_kmh;
++    e = &t->e[i];
++    s = e->sek[fenster];
++    if (s < CS_MIN_S)
++        return basis_kmh;
++    m = e->km[fenster] / s * 3600.0;
++    w = s / (s + CS_VERTRAUEN_S);
++    v = (1.0 - w) * basis_kmh + w * m;
++    if (v < 3) v = 3;
++    return (int)(v + 0.5);
++}
++
++int cs_laden(struct cs_tabelle *t, const char *pfad) {
++    FILE *f = fopen(pfad, "rb");
++    unsigned int kopf[2], i;
++    struct cs_eintrag e;
++    if (!f)
++        return 0;
++    if (fread(kopf, sizeof(kopf), 1, f) != 1 || kopf[0] != CS_MAGIC || kopf[1] > CS_MAX_FUELLUNG) {
++        fclose(f);
++        return 0;
++    }
++    cs_init(t);
++    for (i = 0; i < kopf[1]; i++) {
++        int j;
++        if (fread(&e, sizeof(e), 1, f) != 1)
++            break;
++        j = cs_suche(t, e.k);
++        if (j < 0 || t->e[j].belegt)
++            continue;
++        e.belegt = 1;
++        t->e[j] = e;
++        t->anzahl++;
++    }
++    fclose(f);
++    return 1;
++}
++
++int cs_speichern(const struct cs_tabelle *t, const char *pfad) {
++    char tmp[512];
++    FILE *f;
++    unsigned int kopf[2], i;
++    if (strlen(pfad) > sizeof(tmp) - 5)
++        return 0;
++    sprintf(tmp, "%s.neu", pfad);
++    f = fopen(tmp, "wb");
++    if (!f)
++        return 0;
++    kopf[0] = CS_MAGIC;
++    kopf[1] = t->anzahl;
++    if (fwrite(kopf, sizeof(kopf), 1, f) != 1)
++        goto fehler;
++    for (i = 0; i < CS_KAPAZITAET; i++)
++        if (t->e[i].belegt && fwrite(&t->e[i], sizeof(t->e[i]), 1, f) != 1)
++            goto fehler;
++    fclose(f);
++    cs_loeschen_datei(pfad);
++    return rename(tmp, pfad) == 0;
++fehler:
++    fclose(f);
++    cs_loeschen_datei(tmp);
++    return 0;
++}
++
++int cs_rotation(const unsigned long *groessen, const double *zeiten, int n, unsigned long grenze, int *loeschen) {
++    unsigned long summe = 0;
++    int i, anzahl = 0;
++    char *weg;
++    char puffer[256];
++    if (n <= 0)
++        return 0;
++    weg = puffer;
++    if (n > (int)sizeof(puffer))
++        n = (int)sizeof(puffer);   /* mehr als 256 Dateien: nur die ersten 256 betrachten */
++    memset(weg, 0, (size_t)n);
++    for (i = 0; i < n; i++)
++        summe += groessen[i];
++    while (summe > grenze) {
++        int aeltester = -1;
++        for (i = 0; i < n; i++)
++            if (!weg[i] && (aeltester < 0 || zeiten[i] < zeiten[aeltester]))
++                aeltester = i;
++        if (aeltester < 0)
++            break;
++        weg[aeltester] = 1;
++        loeschen[anzahl++] = aeltester;
++        summe -= groessen[aeltester];
++    }
++    return anzahl;
++}
+--- a/navit/citigo_segmente.h	1970-01-01 01:00:00
++++ navit/citigo_segmente.h	2026-11-11 23:36:04
+@@ -0,0 +1,52 @@
++/*
++ * citigo-navi: Lernen je Straßenabschnitt (Navit-Item) und Zeitfenster.
++ * Schlüssel: Karte (Hash des Dateipfads) + Item-ID. Gilt bis zum nächsten Kartenumbau;
++ * eine neue Karte bekommt einen neuen Hash, alte Einträge altern dann einfach heraus.
++ * Reine Logik ohne Navit-Abhängigkeiten (Tests: test/test_citigo_segmente.c).
++ */
++#ifndef CITIGO_SEGMENTE_H
++#define CITIGO_SEGMENTE_H
++
++#define CS_FENSTER 4          /* werktags früh, werktags spät, werktags sonst, Wochenende */
++#define CS_KAPAZITAET 16384   /* Zweierpotenz; ~800 KB RAM */
++#define CS_MAX_FUELLUNG 12288 /* 75 %: danach keine neuen Abschnitte */
++#define CS_MIN_S 45.0         /* ab so viel Messzeit zählt ein Abschnitt */
++#define CS_VERTRAUEN_S 240.0
++
++struct cs_schluessel {
++    unsigned int karte, hi, lo;
++};
++
++struct cs_eintrag {
++    struct cs_schluessel k;
++    unsigned int belegt;
++    float sek[CS_FENSTER];
++    float km[CS_FENSTER];
++};
++
++struct cs_tabelle {
++    unsigned int anzahl;
++    struct cs_eintrag e[CS_KAPAZITAET];
++};
++
++/* Fenster aus dem 12er-Fenster von citigo_lernen (cl_fenster) */
++int cs_fenster(int cl_fenster12);
++
++void cs_init(struct cs_tabelle *t);
++unsigned int cs_hash_text(const char *s);
++
++/* Messung; legt den Abschnitt an, solange Platz ist */
++void cs_messung(struct cs_tabelle *t, struct cs_schluessel k, int fenster, double v_kmh, double dt_s);
++
++/* Geschwindigkeit für die Routenberechnung: basis (km/h), gleitend ersetzt durch Gelerntes */
++int cs_geschwindigkeit(const struct cs_tabelle *t, struct cs_schluessel k, int fenster, int basis_kmh);
++
++int cs_laden(struct cs_tabelle *t, const char *pfad);
++int cs_speichern(const struct cs_tabelle *t, const char *pfad);
++
++/* --- Rotation des GPS-Mitschnitts ---
++ * Gibt die Indizes der zu löschenden Dateien zurück (älteste zuerst), bis die Summe <= grenze ist.
++ * groessen/zeiten: je Datei; loeschen: Ausgabe-Array (n Plätze). Rückgabe: Anzahl. */
++int cs_rotation(const unsigned long *groessen, const double *zeiten, int n, unsigned long grenze, int *loeschen);
++
++#endif
 --- a/navit/citigo_navit.c	1970-01-01 01:00:00
-+++ navit/citigo_navit.c	2026-11-12 00:04:44
-@@ -0,0 +1,240 @@
++++ navit/citigo_navit.c	2026-11-12 00:33:49
+@@ -0,0 +1,289 @@
 +/*
 + * citigo-navi: Anbindung von citigo_lernen.c an Navit.
 + * - jede Positionsmeldung: Straßenklasse + Geschwindigkeit ins Profil (nur Summen, kein Ort)
@@ -311,6 +889,9 @@
 +static struct cs_tabelle *cn_seg;     /* ~800 KB, einmalig angelegt */
 +static double cn_steht_seit;          /* Beginn der aktuellen Standzeit (s) oder 0 */
 +static struct { struct map *map; unsigned int hash; } cn_karten[8];
++/* Fahrt seit Start (für den Startbildschirm) */
++static double cn_fahrt_km, cn_fahrt_s;
++static double cn_status_zeit;
 +
 +static const enum item_type cn_typen[CL_KLASSEN] = {
 +    type_street_0, type_street_1_city, type_street_2_city, type_street_3_city, type_street_4_city, type_highway_city,
@@ -431,6 +1012,39 @@
 +}
 +#endif
 +
++static double cn_letzt_fahrt;
++static int cn_rest_min = -1;
++
++/* Status für „Citigo Start" in den RAM (\Temp): Ziel, Restminuten, km, Stunden, Ø km/h */
++static void cn_status_schreiben(void) {
++#ifdef HAVE_API_WIN32_CE
++    FILE *f = fopen("\\Temp\\citigo_navi.txt", "w");
++#else
++    FILE *f = fopen("citigo_navi.txt", "w");
++#endif
++    if (!f)
++        return;
++    fprintf(f, "%s\n%d\n%.1f\n%.3f\n%.0f\n", cn_rest_min >= 0 ? "Ziel" : "", cn_rest_min, cn_fahrt_km,
++            cn_fahrt_s / 3600.0, cn_fahrt_s > 60 ? cn_fahrt_km / (cn_fahrt_s / 3600.0) : -1.0);
++    fclose(f);
++}
++
++/* Befehl „Start": Startbildschirm nach vorn holen bzw. starten */
++void citigo_navit_home(void) {
++#ifdef HAVE_API_WIN32_CE
++    HWND h = FindWindowW(L"CitigoStart", NULL);
++    PROCESS_INFORMATION pi;
++    if (h) {
++        ShowWindow(h, SW_SHOW);
++        SetForegroundWindow((HWND)((ULONG)h | 1));
++    } else if (CreateProcessW(L"\\My Flash Disk\\citigo\\start\\citigo_start.exe", NULL, NULL, NULL, FALSE, 0,
++                              NULL, NULL, NULL, &pi)) {
++        CloseHandle(pi.hThread);
++        CloseHandle(pi.hProcess);
++    }
++#endif
++}
++
 +void citigo_navit_update(struct tracking *tr, struct route *route, struct vehicleprofile *vp, double speed_kmh) {
 +    double t = cn_jetzt();
 +    int fenster = cn_fenster_jetzt();
@@ -468,10 +1082,23 @@
 +        cn_anwenden(vp, fenster);
 +    cn_letzt = t;
 +
-+    if (route && route_get_attr(route, attr_destination_time, &a, NULL))
++    if (t - cn_letzt_fahrt > 0 && t - cn_letzt_fahrt <= 5.0 && speed_kmh >= 2.0) {
++        cn_fahrt_km += speed_kmh * (t - cn_letzt_fahrt) / 3600.0;
++        cn_fahrt_s += t - cn_letzt_fahrt;
++    }
++    cn_letzt_fahrt = t;
++
++    if (route && route_get_attr(route, attr_destination_time, &a, NULL)) {
 +        cl_eta_update(&cn_eta, t, a.u.num / 10.0);
-+    else
++        cn_rest_min = (int)(a.u.num / 10.0 * cl_eta_faktor(&cn_eta) / 60.0 + 0.5);
++    } else {
 +        cl_eta_reset(&cn_eta);
++        cn_rest_min = -1;
++    }
++    if (t - cn_status_zeit >= 10.0) {
++        cn_status_schreiben();
++        cn_status_zeit = t;
++    }
 +
 +    if (t - cn_gespeichert > 600) {
 +        cl_speichern(&cn_profil, CN_PFAD);
@@ -503,8 +1130,8 @@
 +        cn_tmc_ignorieren();
 +}
 --- a/navit/citigo_navit.h	1970-01-01 01:00:00
-+++ navit/citigo_navit.h	2026-11-12 00:04:44
-@@ -0,0 +1,13 @@
++++ navit/citigo_navit.h	2026-11-12 00:33:49
+@@ -0,0 +1,14 @@
 +#ifndef CITIGO_NAVIT_H
 +#define CITIGO_NAVIT_H
 +struct tracking;
@@ -517,9 +1144,10 @@
 +int citigo_navit_seg_speed(struct item *it, int basis_kmh);
 +void citigo_navit_tmc_ignorieren_setzen(void (*f)(void));
 +void citigo_navit_tmc_ignorieren(void);
++void citigo_navit_home(void);
 +#endif
 --- a/navit/citigo_tmc.c	1970-01-01 01:00:00
-+++ navit/citigo_tmc.c	2026-11-11 23:55:07
++++ navit/citigo_tmc.c	2026-11-12 00:20:05
 @@ -0,0 +1,71 @@
 +/* citigo-navi: RDS-TMC-Dekoder, siehe citigo_tmc.h */
 +#include <string.h>

@@ -35,7 +35,8 @@ FREI = 'navigation.nav_status&lt;3'
 GRUEN, LEISTE, TEXT_LEISE, TEXT = "#2f7d1f", "#12171d", "#9aa5b1", "#ffffff"
 OSD_BLOCK = f"""<!-- citigo-navi: eigene Bedienelemente -->
 \t\t<!-- ohne Route -->
-\t\t<osd type="text" label="  Wohin?" command="gui.menu(1,&quot;#Wohin&quot;)" x="8" y="8" w="412" h="44" font_size="300" align="4" background_color="{LEISTE}" text_color="{TEXT_LEISE}" enable_expression="{FREI}"/>
+\t\t<osd type="button" src="citigo_home" command="citigo_home()" x="8" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
+\t\t<osd type="text" label="  Wohin?" command="gui.menu(1,&quot;#Wohin&quot;)" x="60" y="8" w="360" h="44" font_size="300" align="4" background_color="{LEISTE}" text_color="{TEXT_LEISE}" enable_expression="{FREI}"/>
 \t\t<osd type="button" src="citigo_menu" command="gui.menu(1)" x="-52" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
 \t\t<osd type="text" label="${{tracking.item.street_name}} ${{tracking.item.street_name_systematic}}" x="0" y="-32" w="100%" h="32" font_size="260" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="vehicle.position_valid &amp;&amp; {FREI}"/>
 \t\t<!-- mit Route: Abbiegebanner -->
@@ -139,10 +140,11 @@ def patch_config(xml: str) -> str:
     if haupt_alt not in xml:
         sys.exit("Hauptmenü nicht gefunden")
     xml = xml.replace(haupt_alt, haupt_alt + "\n\t\t\t\t\t<a href='#Wohin'><img src='gui_search'><text>Wohin?</text></img></a>"
-                      "\n\t\t\t\t\t<img src='gui_map' onclick='back_to_map()'><text>Karte</text></img>", 1)
+                      "\n\t\t\t\t\t<img src='gui_map' onclick='back_to_map()'><text>Karte</text></img>"
+                      "\n\t\t\t\t\t<img src='gui_home' onclick='navit.citigo_home()'><text>Start</text></img>", 1)
     xml = xml.replace("<a href='#Route'><img src='gui_settings'><text>Route</text></img></a>",
                       "<a href='#Route'><img src='gui_zoom_route'><text>Route</text></img></a>", 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()'):
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     return xml

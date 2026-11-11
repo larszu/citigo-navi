@@ -6,3 +6,4 @@ build-maptool/
 .DS_Store
 skin-extrakt/
 tools/
+geraet/probe/*.exe

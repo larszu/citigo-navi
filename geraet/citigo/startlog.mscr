@@ -37,6 +37,10 @@ WriteFile(Datei, Zeile & "^LF^", TRUE)
 # Uhr steht nach dem Start auf 2006 -> zusaetzlich Sekunden seit Skriptstart (t=)
 Alt = ""
 Runde = 0
+# Fahrzeugdaten-Mitleser: erst starten, wenn VwCommunicationExe seit >= 30 s laeuft
+# (sonst koennte der Mitleser den benannten Speicher zu klein anlegen)
+FahrzeugSeit = -1
+ProbeLaeuft = 0
 While ( Runde < 36 )
   Stand = ""
   If ( ProcExists("BTCore.exe") )
@@ -50,6 +54,14 @@ While ( Runde < 36 )
   EndIf
   If ( ProcExists("VwCommunicationExe.exe") )
     Stand = Stand & " Fahrzeug"
+    If ( FahrzeugSeit < 0 )
+      FahrzeugSeit = Runde
+    EndIf
+    If ( ProbeLaeuft = 0 AND (Runde - FahrzeugSeit) >= 6 AND FileExists("\My Flash Disk\citigo\citigo_probe.exe") )
+      Run("\My Flash Disk\citigo\citigo_probe.exe")
+      ProbeLaeuft = 1
+      WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " t=" & (Warte + Runde * 5) & " Fahrzeug-Mitleser gestartet" & "^LF^", TRUE)
+    EndIf
   EndIf
   If ( ProcExists("MediaPlayer.exe") )
     Stand = Stand & " Mediaplayer"

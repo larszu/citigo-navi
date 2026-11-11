@@ -43,7 +43,9 @@ def main():
     shutil.rmtree(ziel / "citigo", ignore_errors=True)
     (ziel / "citigo").mkdir()
     for f in (ROOT / "geraet" / "citigo").iterdir():
-        data = f.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        data = f.read_bytes()
+        if f.suffix.lower() == ".mscr":   # nur Skripte auf CRLF, Programme unverändert
+            data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         (ziel / "citigo" / f.name).write_bytes(data)
     if ZEILE not in start:
         anker = 'ErrorLevel ( "syntax" )\r\n'

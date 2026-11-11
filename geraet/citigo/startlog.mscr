@@ -41,6 +41,9 @@ Runde = 0
 # (sonst koennte der Mitleser den benannten Speicher zu klein anlegen)
 FahrzeugSeit = -1
 ProbeLaeuft = 0
+# TMC-Mitschnitt (Rohdaten des UKW-Empfaengers): einmal je Start, 30 s nach dem Startbildschirm
+ShellSeit = -1
+TmcLaeuft = 0
 While ( Runde < 36 )
   Stand = ""
   If ( ProcExists("BTCore.exe") )
@@ -51,6 +54,14 @@ While ( Runde < 36 )
   EndIf
   If ( ProcExists("VwUserShell.exe") )
     Stand = Stand & " Startbildschirm"
+    If ( ShellSeit < 0 )
+      ShellSeit = Runde
+    EndIf
+    If ( TmcLaeuft = 0 AND (Runde - ShellSeit) >= 6 AND NOT ProcExists("navigon.exe") AND FileExists("\My Flash Disk\citigo\citigo_tmc_probe.exe") )
+      Run("\My Flash Disk\citigo\citigo_tmc_probe.exe")
+      TmcLaeuft = 1
+      WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " t=" & (Warte + Runde * 5) & " TMC-Mitschnitt gestartet" & "^LF^", TRUE)
+    EndIf
   EndIf
   If ( ProcExists("VwCommunicationExe.exe") )
     Stand = Stand & " Fahrzeug"

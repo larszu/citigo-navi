@@ -14,27 +14,28 @@ from pathlib import Path
 PALETTEN = {
     "Citigo Tag": dict(
         land="#f2efe9", ort="#e8e3da", wasser="#aad3df", wald="#d6e7c9",
-        rand="#c9c2b6", s1="#ffffff", s2="#ffffff", s3="#fdf6d8", s4="#fde9a8", bahn="#f7c873",
+        rand="#c9c2b6", s1="#ffffff", s2="#ffffff", s3="#fff3c4", s4="#ffd97a", bahn="#f4a63b",
         route="#2a7de1", route_rand="#1b5bb0", text="#3a3a3a", halo="#ffffff",
         ort_text="#222222", pfeil="#2a7de1", pfeil_rand="#ffffff", ziel="#e2462f"),
     "Citigo Nacht": dict(
         land="#1d2329", ort="#252c33", wasser="#16324a", wald="#1f2d24",
-        rand="#11161b", s1="#3a434c", s2="#46505a", s3="#5b6470", s4="#7d6a3c", bahn="#a8823a",
+        rand="#11161b", s1="#3a434c", s2="#46505a", s3="#68717c", s4="#9a7f45", bahn="#c08a35",
         route="#4ea3ff", route_rand="#1d4f86", text="#d6dde4", halo="#1d2329",
         ort_text="#eef2f5", pfeil="#4ea3ff", pfeil_rand="#0b0f13", ziel="#ff6b52"),
 }
 
 # (item_types, Zoomstufen, Breite Rand, Breite Füllung, Farbschlüssel)
 STRASSEN = [
-    ("street_0,street_1_city,living_street", "13-", 7, 5, "s1"),
-    ("street_1_land", "12-", 7, 5, "s1"),
-    ("street_2_city,street_2_land", "11-", 9, 7, "s2"),
+    ("street_0,living_street", "15-", 5, 3, "s1"),
+    ("street_1_city,street_1_land", "13-", 6, 4, "s1"),
+    ("street_1_city,street_1_land", "12", 3, 2, "s1"),
+    ("street_2_city,street_2_land", "11-", 8, 6, "s2"),
     ("street_2_city,street_2_land", "9-10", 4, 3, "s2"),
-    ("street_3_city,street_3_land,ramp", "10-", 11, 8, "s3"),
+    ("street_3_city,street_3_land,ramp", "10-", 10, 7, "s3"),
     ("street_3_city,street_3_land,ramp", "7-9", 5, 3, "s3"),
-    ("street_4_city,street_4_land,street_n_lanes", "9-", 13, 10, "s4"),
+    ("street_4_city,street_4_land,street_n_lanes", "9-", 12, 9, "s4"),
     ("street_4_city,street_4_land,street_n_lanes", "5-8", 5, 3, "s4"),
-    ("highway_city,highway_land", "8-", 15, 11, "bahn"),
+    ("highway_city,highway_land", "8-", 14, 10, "bahn"),
     ("highway_city,highway_land", "2-7", 5, 3, "bahn"),
 ]
 

@@ -1,9 +1,9 @@
+.DS_Store
+build-maptool/
 downloads/
+geraet/probe/*.exe
 karten/
 paket/
-src/
-build-maptool/
-.DS_Store
 skin-extrakt/
+src/
 tools/
-geraet/probe/*.exe

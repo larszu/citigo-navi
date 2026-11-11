@@ -121,6 +121,13 @@ def main() -> int:
     for f in APP.glob("navit_layout_*.xml"):
         if f.name not in ("navit_layout_citigo_tag.xml", "navit_layout_citigo_nacht.xml", "navit_layout_car.xml"):
             f.unlink()
+    # Eigene navit.exe (Patches aus patches/, gebaut mit scripts/build_wince.sh im Navit-Quellbaum)
+    eigen = ROOT / "src" / "wince" / "output" / "navit.exe"
+    if eigen.exists():
+        shutil.copy2(eigen, APP / "navit.exe")
+        print("navit.exe: eigener Build mit Patches")
+    else:
+        print("navit.exe: Original 0.5.7 (ohne Uhr aus GPS)")
     cfg = APP / "navit.xml"
     patched = patch_config(cfg.read_text(encoding="utf-8"))
     for needle in (f"wince:{GPS_PORT}", MAP_CARD, "citigo-log\\gps", 'speech type="espeak"', 'font_size="280"', 'default_layout="Citigo Tag"'):

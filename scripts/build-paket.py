@@ -64,6 +64,16 @@ def patch_config(xml: str) -> str:
         xml = xml.replace(alt, neu_)
     # Eigenes schlankes Layout (scripts/layout-citigo.py), Tag/Nacht nach Sonnenstand + im Tunnel
     xml = re.sub(r'default_layout="[^"]*"', 'default_layout="Citigo Tag" nightlayout_auto="1" tunnel_nightlayout="1"', xml, count=1)
+    # Leistung auf dem alten Cartesio:
+    # - Verschieben per Bitmap statt Neuzeichnen bei jedem Fingerzug
+    # - Ausdrucks-OSD nur alle 2 s statt jede Sekunde auswerten
+    # - Kompass-OSD aus (zeichnet bei jedem Update neu)
+    xml = xml.replace('drag_bitmap="0"', 'drag_bitmap="1"', 1)
+    xml = xml.replace('<osd type="cmd_interface" update_period="1"', '<osd type="cmd_interface" update_period="2"', 1)
+    xml = xml.replace('<osd type="compass" enabled="yes"', '<osd type="compass" enabled="no"', 1)
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', '<osd type="compass" enabled="no"'):
+        if nadel not in xml:
+            sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     # Große Bedienelemente für 480x272 im Auto
     xml = xml.replace('<gui type="internal" enabled="yes">',
                       '<gui type="internal" enabled="yes" font_size="280" icon_xs="32" icon_s="48" icon_l="64">', 1)

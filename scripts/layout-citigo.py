@@ -12,17 +12,19 @@ import sys
 from pathlib import Path
 
 PALETTEN = {
+    # Optik angelehnt an gängige Web-Karten (helles Grau, weiße Straßen, gelbe Fernstraßen)
     "Citigo Tag": dict(
-        land="#f2efe9", ort="#e8e3da", wasser="#aad3df", wald="#d6e7c9",
-        rand="#c9c2b6", s1="#ffffff", s2="#ffffff", s3="#fff3c4", s4="#ffd97a", bahn="#f4a63b",
-        route="#2a7de1", route_rand="#1b5bb0", text="#3a3a3a", halo="#ffffff",
-        ort_text="#222222", pfeil="#2a7de1", pfeil_rand="#ffffff", ziel="#e2462f"),
+        land="#f5f3f0", ort="#ecebe8", wasser="#aadaff", wald="#c8e6c0",
+        rand="#d6d3cf", s1="#ffffff", s2="#ffffff", s3="#ffffff", s4="#fde293", bahn="#f8c967",
+        route="#1a73e8", route_rand="#1557b0", text="#5f6368", halo="#ffffff",
+        ort_text="#202124", pfeil="#1a73e8", pfeil_rand="#ffffff", ziel="#ea4335"),
     "Citigo Nacht": dict(
-        land="#1d2329", ort="#252c33", wasser="#16324a", wald="#1f2d24",
-        rand="#11161b", s1="#3a434c", s2="#46505a", s3="#68717c", s4="#9a7f45", bahn="#c08a35",
-        route="#4ea3ff", route_rand="#1d4f86", text="#d6dde4", halo="#1d2329",
-        ort_text="#eef2f5", pfeil="#4ea3ff", pfeil_rand="#0b0f13", ziel="#ff6b52"),
+        land="#242f3e", ort="#2b3646", wasser="#17263c", wald="#263c3f",
+        rand="#1f2835", s1="#38414e", s2="#3f4a59", s3="#4b5666", s4="#746855", bahn="#9a7f50",
+        route="#4f9bff", route_rand="#1f4f8f", text="#9ca5b3", halo="#242f3e",
+        ort_text="#d0d6de", pfeil="#4f9bff", pfeil_rand="#0d1117", ziel="#ff6b5a"),
 }
+
 
 # (item_types, Zoomstufen, Breite Rand, Breite Füllung, Farbschlüssel)
 STRASSEN = [

@@ -79,11 +79,23 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPWSTR cmd, int show) {
         CloseHandle(map);
         return 2;
     }
-    groesse = 4096;
+    /* nur tatsächlich lesbare Seiten: VirtualQuery meldet auf CE mitunter mehr, Lesen dahinter stürzt ab */
+    groesse = 0;
     if (VirtualQuery(p, &mbi, sizeof(mbi)) && mbi.RegionSize > 0)
         groesse = mbi.RegionSize;
     if (groesse > MAX_GROESSE)
         groesse = MAX_GROESSE;
+    {
+        DWORD lesbar = 0;
+        while (lesbar + 4096 <= groesse && !IsBadReadPtr(p + lesbar, 4096))
+            lesbar += 4096;
+        groesse = lesbar;
+    }
+    if (!groesse) {
+        UnmapViewOfFile(p);
+        CloseHandle(map);
+        return 4;
+    }
 
     f = neue_datei();
     if (!f)

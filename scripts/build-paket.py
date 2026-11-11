@@ -47,8 +47,8 @@ OSD_BLOCK = f"""<!-- citigo-navi: eigene Bedienelemente -->
 \t\t<osd type="button" src="citigo_stop" command="gui.abort_navigation()" x="-44" y="-40" w="44" h="44" use_overlay="true" enable_expression="{NAV}"/>
 \t\t<osd type="toggle_announcer" icon_src="citigo_%s" x="-52" y="72" w="44" h="44" enable_expression="{NAV}"/>
 \t\t<!-- Verkehrshinweis mit „Ignorieren" (Standard: Route wird angepasst, wie bei gängigen Karten-Apps) -->
-\t\t<osd type="text" label="${{navit.message}}" x="0" y="64" w="380" h="40" font_size="240" align="4" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="navit.message"/>
-\t\t<osd type="text" label="Ignorieren" command="citigo_tmc_ignorieren()" x="380" y="64" w="100" h="40" font_size="240" background_color="#5f6368" text_color="{TEXT}" enable_expression="navit.message"/>
+\t\t<osd type="text" label=" ${{navit.citigo_hinweis}}" x="0" y="64" w="330" h="40" font_size="220" align="4" background_color="#a50e0e" text_color="{TEXT}" enable_expression="navit.citigo_hinweis"/>
+\t\t<osd type="text" label="Ignorieren" command="citigo_tmc_ignorieren()" x="330" y="64" w="92" h="40" font_size="220" background_color="#5f6368" text_color="{TEXT}" enable_expression="navit.citigo_hinweis"/>
 \t\t<!-- immer: Zoom rechts, Zurückzentrieren wenn verschoben -->
 \t\t<osd type="button" src="citigo_zoom_in" command="zoom_in()" x="-52" y="122" w="44" h="44" use_overlay="true"/>
 \t\t<osd type="button" src="citigo_zoom_out" command="zoom_out()" x="-52" y="170" w="44" h="44" use_overlay="true"/>
@@ -142,9 +142,16 @@ def patch_config(xml: str) -> str:
     xml = xml.replace(haupt_alt, haupt_alt + "\n\t\t\t\t\t<a href='#Wohin'><img src='gui_search'><text>Wohin?</text></img></a>"
                       "\n\t\t\t\t\t<img src='gui_map' onclick='back_to_map()'><text>Karte</text></img>"
                       "\n\t\t\t\t\t<img src='gui_home' onclick='navit.citigo_home()'><text>Start</text></img>", 1)
+    for alt in ("<a href='#Actions'><img src='gui_actions'>Actions</img></a>",
+                "<a href='#Tools'><img src='gui_tools'><text>Tools</text></img></a>",
+                "<img src='gui_about' onclick='about()'><text>About</text></img>",
+                "<img cond='flags&amp;2' src='gui_map' onclick='back_to_map()'><text>Show\nMap</text></img>"):
+        if alt not in xml:
+            sys.exit("Hauptmenü-Eintrag nicht gefunden: " + alt)
+        xml = xml.replace(alt, "", 1)
     xml = xml.replace("<a href='#Route'><img src='gui_settings'><text>Route</text></img></a>",
                       "<a href='#Route'><img src='gui_zoom_route'><text>Route</text></img></a>", 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()'):
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'navit.citigo_hinweis'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     return xml

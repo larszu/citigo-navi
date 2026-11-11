@@ -72,7 +72,7 @@ def main():
         if not code.isdigit():
             continue
         en = (w.get("B") or "").lower()
-        de = (w.get("D") or w.get("C") or "").strip()
+        de = re.sub(r"^\([A-Z]\)\s*", "", (w.get("D") or w.get("C") or "").strip())   # „(L) Stau" -> „Stau"
         for muster, klasse, typ, aufhebung in REGELN:
             if re.search(muster, en):
                 eintraege[int(code)] = (klasse or "event_class_congestion", typ or "event_congestion_cleared", aufhebung, de)

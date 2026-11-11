@@ -23,6 +23,57 @@
  #define item_is_street(item)                                                                                           \
      (((item).type >= type_street_nopass && (item).type <= type_roundabout)                                             \
       || ((item).type >= type_street_pedestrian && (item).type <= type_track_grass)                                     \
+--- a/navit/attr_def.h	2026-02-08 21:52:36
++++ navit/attr_def.h	2026-11-12 00:44:26
+@@ -408,6 +408,8 @@
+ ATTR(street_destination_forward)
+ ATTR(street_destination_backward)
+ ATTR(outputdir)
++/* citigo-navi: Verkehrshinweis für das OSD (am Ende des String-Blocks: keine Nummer verschiebt sich) */
++ATTR(citigo_hinweis)
+ ATTR2(0x0003ffff, type_string_end)
+ ATTR2(0x00040000, type_special_begin)
+ ATTR(order)
+--- a/navit/start_real.c	2026-02-08 21:52:36
++++ navit/start_real.c	2026-11-12 00:51:14
+@@ -86,6 +86,26 @@
+ #else
+     _g_slice_thread_init_nomessage();
+ #endif
++#ifdef HAVE_API_WIN32_CE
++    /* citigo-navi: nur eine Navit-Instanz. Mehrfaches Antippen von „Navigation" während des Ladens
++     * startete sonst mehrere Navits, die sich GPS-Port und Speicher streitig machten (Karte lud nicht). */
++    {
++        HANDLE sperre = CreateMutexW(NULL, TRUE, L"citigo_navit_einmal");
++        if (sperre && GetLastError() == ERROR_ALREADY_EXISTS) {
++            int i;
++            for (i = 0; i < 100; i++) {            /* bis zu 10 s auf das Fenster der laufenden Instanz warten */
++                HWND h = FindWindowW(L"NAVGRA", NULL);
++                if (h) {
++                    ShowWindow(h, SW_SHOW);
++                    SetForegroundWindow((HWND)((ULONG)h | 1));
++                    break;
++                }
++                Sleep(100);
++            }
++            return 0;
++        }
++    }
++#endif
+     atom_init();
+     main_init(argv[0]);
+     navit_nls_main_init();
+@@ -97,7 +117,9 @@
+     }
+ #ifdef HAVE_API_WIN32_CE
+     else {
+-        debug_set_logfile("/Storage Card/navit.log");
++        /* citigo-navi: CE-Pfad mit Backslashes, Ordner sicherstellen (Fehlerprotokoll, nur Stufe "error") */
++        CreateDirectoryW(L"\\Storage Card\\citigo-log", NULL);
++        debug_set_logfile("\\Storage Card\\citigo-log\\navit.log");
+     }
+ #endif
+     file_init();
 --- a/navit/route.c	2026-02-08 21:52:36
 +++ navit/route.c	2026-11-12 00:00:56
 @@ -92,6 +92,7 @@
@@ -191,7 +242,7 @@
              tm_item_add_message_data(item, this_->id, speed, delay, data->attrs, route);
  
 --- a/navit/navit.c	2026-02-08 21:52:36
-+++ navit/navit.c	2026-11-12 00:33:49
++++ navit/navit.c	2026-11-12 00:44:26
 @@ -53,6 +53,7 @@
  #include "speech.h"
  #include "sunriset.h"
@@ -200,11 +251,10 @@
  #include "traffic.h"
  #include "transform.h"
  #include "util.h"
-@@ -851,7 +852,19 @@
-         this_->vehicle->follow_curr = this_->vehicle->follow;
+@@ -852,6 +853,18 @@
      } else
          navit_zoom_out(this_, 2, NULL);
-+}
+ }
 +/* citigo-navi: Startbildschirm „Citigo Start" nach vorn */
 +static int navit_cmd_citigo_home(struct navit *this_, char *cmd, struct attr **in, struct attr ***out) {
 +    citigo_navit_home();
@@ -215,7 +265,7 @@
 +static int navit_cmd_citigo_tmc_ignorieren(struct navit *this_, char *cmd, struct attr **in, struct attr ***out) {
 +    citigo_navit_tmc_ignorieren();
 +    return 0;
- }
++}
 +
  static int navit_cmd_zoom_in(struct navit *this_, char *cmd, struct attr **in, struct attr ***out) {
  
@@ -229,7 +279,19 @@
      {"zoom_out",                   command_cast(navit_cmd_zoom_out)                  },
      {"zoom_to_route",              command_cast(navit_cmd_zoom_to_route)             },
      {"say",                        command_cast(navit_cmd_say)                       },
-@@ -3305,6 +3320,8 @@
+@@ -2798,6 +2813,11 @@
+     int ret = 1;
+ 
+     switch (type) {
++    case attr_citigo_hinweis:
++        attr->u.str = (char *)citigo_navit_hinweis();
++        if (!attr->u.str)
++            return 0;
++        break;
+     case attr_message:
+         msg = navit_get_messages(this_);
+ 
+@@ -3305,6 +3325,8 @@
          else
              route_set_position(this_->route, &cursor_pc);
      }
@@ -238,7 +300,7 @@
      callback_list_call_attr_0(this_->attr_cbl, attr_position);
      navit_textfile_debug_log(this_, "type=trackpoint_tracked");
      if (this_->ready == 3) {
-@@ -3807,6 +3824,7 @@
+@@ -3807,6 +3829,7 @@
  
  void navit_destroy(struct navit *this_) {
      dbg(lvl_debug, "enter %p", this_);
@@ -938,8 +1000,8 @@
 +
 +#endif
 --- a/navit/citigo_navit.c	1970-01-01 01:00:00
-+++ navit/citigo_navit.c	2026-11-12 00:41:04
-@@ -0,0 +1,304 @@
++++ navit/citigo_navit.c	2026-11-12 00:44:26
+@@ -0,0 +1,317 @@
 +/*
 + * citigo-navi: Anbindung von citigo_lernen.c an Navit.
 + * - jede Positionsmeldung: Straßenklasse + Geschwindigkeit ins Profil (nur Summen, kein Ort)
@@ -1244,9 +1306,22 @@
 +    if (cn_tmc_ignorieren)
 +        cn_tmc_ignorieren();
 +}
++
++/* Verkehrshinweis fürs OSD (eigenes Attribut statt Navit-Meldungsliste: dort landen auch Abbiegeansagen) */
++static char cn_hinweis[96];
++static double cn_hinweis_zeit;
++void citigo_navit_hinweis_setzen(const char *text) {
++    g_strlcpy(cn_hinweis, text ? text : "", sizeof(cn_hinweis));
++    cn_hinweis_zeit = cn_jetzt();
++}
++const char *citigo_navit_hinweis(void) {
++    if (!cn_hinweis[0] || cn_jetzt() - cn_hinweis_zeit > 20.0)
++        return NULL;
++    return cn_hinweis;
++}
 --- a/navit/citigo_navit.h	1970-01-01 01:00:00
-+++ navit/citigo_navit.h	2026-11-12 00:33:49
-@@ -0,0 +1,14 @@
++++ navit/citigo_navit.h	2026-11-12 00:44:26
+@@ -0,0 +1,16 @@
 +#ifndef CITIGO_NAVIT_H
 +#define CITIGO_NAVIT_H
 +struct tracking;
@@ -1260,6 +1335,8 @@
 +void citigo_navit_tmc_ignorieren_setzen(void (*f)(void));
 +void citigo_navit_tmc_ignorieren(void);
 +void citigo_navit_home(void);
++void citigo_navit_hinweis_setzen(const char *text);
++const char *citigo_navit_hinweis(void);
 +#endif
 --- a/navit/citigo_tmc.c	1970-01-01 01:00:00
 +++ navit/citigo_tmc.c	2026-11-12 00:20:05
@@ -1378,7 +1455,7 @@
 +
 +#endif
 --- a/navit/traffic/citigo_tmc/traffic_citigo_tmc.c	1970-01-01 01:00:00
-+++ navit/traffic/citigo_tmc/traffic_citigo_tmc.c	2026-11-12 00:12:08
++++ navit/traffic/citigo_tmc/traffic_citigo_tmc.c	2026-11-12 00:44:26
 @@ -0,0 +1,463 @@
 +/*
 + * citigo-navi: TMC-Verkehrsmeldungen über den UKW-Empfänger des Navis (offline, ohne Handy).
@@ -1717,8 +1794,8 @@
 +
 +    /* Hinweis wie bei gängigen Karten-Apps, nur bei aktiver Route und Autobahn/Bundesstraße */
 +    if (route_aktiv(p) && (strasse[0] == 'A' || strasse[0] == 'B') && e->klasse != event_class_delay) {
-+        char *text = g_strdup_printf("%s %s %s - Route wird angepasst", e->text, strasse, name);
-+        navit_add_message(p->nav, text);
++        char *text = g_strdup_printf("%s %s %s", e->text, strasse, name);
++        citigo_navit_hinweis_setzen(text);
 +        g_free(text);
 +        if (p->hinweis_n < MAX_HINWEIS)
 +            g_strlcpy(p->hinweis_ids[p->hinweis_n++], id, sizeof(p->hinweis_ids[0]));
@@ -1747,7 +1824,7 @@
 +    }
 +    p->hinweis_n = 0;
 +    if (k)
-+        navit_add_message(p->nav, "Verkehrsmeldung ignoriert - bisherige Route");
++        citigo_navit_hinweis_setzen("Ignoriert - bisherige Route");
 +}
 +
 +static void cn_ignorieren_befehl(void) {
@@ -1848,13 +1925,13 @@
 @@ -0,0 +1 @@
 +module_add_library(traffic_citigo_tmc traffic_citigo_tmc.c ../../citigo_tmc.c)
 --- a/navit/traffic/citigo_tmc/citigo_ecl.h	1970-01-01 01:00:00
-+++ navit/traffic/citigo_tmc/citigo_ecl.h	2026-11-12 00:02:31
++++ navit/traffic/citigo_tmc/citigo_ecl.h	2026-11-12 00:44:51
 @@ -0,0 +1,851 @@
 +/* Erzeugt von scripts/ecl-umwandeln.py aus BASt ECL 4.01 (CC BY 4.0). Nicht von Hand ändern. */
 +struct citigo_ecl { unsigned short code; enum event_class klasse; enum event_type typ; unsigned char aufhebung; const char *text; };
 +static const struct citigo_ecl citigo_ecl_tabelle[] = {
 +    {1, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung"},
-+    {2, event_class_congestion, event_congestion_stationary_traffic, 0, "(L) stockender Verkehr, Staugefahr"},
++    {2, event_class_congestion, event_congestion_stationary_traffic, 0, "stockender Verkehr, Staugefahr"},
 +    {12, event_class_delay, event_delay_delay_possible, 0, "Unfall, Verkehr wird an der Unfallstelle vorbeigeführt"},
 +    {16, event_class_restriction, event_restriction_closed, 0, "wegen Bergungsarbeiten gesperrt"},
 +    {22, event_class_restriction, event_restriction_closed, 0, "Tank- und Rastanlage, Tankstelle geschlossen"},
@@ -1873,28 +1950,28 @@
 +    {53, event_class_delay, event_delay_delay_possible, 0, "Arbeiten auf der Notfallspur"},
 +    {55, event_class_delay, event_delay_delay_possible, 0, "Verkehrsbehinderung zu erwarten"},
 +    {91, event_class_delay, event_delay_delay, 0, "Zeitverlust für PKW"},
-+    {101, event_class_congestion, event_congestion_stationary_traffic, 0, "(L) Stau"},
++    {101, event_class_congestion, event_congestion_stationary_traffic, 0, "Stau"},
 +    {102, event_class_congestion, event_congestion_stationary_traffic, 0, "1 km Stau"},
 +    {103, event_class_congestion, event_congestion_stationary_traffic, 0, "2 km Stau"},
 +    {104, event_class_congestion, event_congestion_stationary_traffic, 0, "4 km Stau"},
 +    {105, event_class_congestion, event_congestion_stationary_traffic, 0, "6 km Stau"},
 +    {106, event_class_congestion, event_congestion_stationary_traffic, 0, "10 km Stau"},
 +    {107, event_class_congestion, event_congestion_stationary_traffic, 0, "Stau zu erwarten"},
-+    {108, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr"},
++    {108, event_class_congestion, event_congestion_queue, 0, "stockender Verkehr"},
 +    {109, event_class_congestion, event_congestion_queue, 0, "1 km stockender Verkehr"},
 +    {110, event_class_congestion, event_congestion_queue, 0, "2 km stockender Verkehr"},
 +    {111, event_class_congestion, event_congestion_queue, 0, "4 km stockender Verkehr"},
 +    {112, event_class_congestion, event_congestion_queue, 0, "6 km stockender Verkehr"},
 +    {113, event_class_congestion, event_congestion_queue, 0, "10 km stockender Verkehr"},
 +    {114, event_class_congestion, event_congestion_queue, 0, "stockender Verkehr zu erwarten"},
-+    {115, event_class_congestion, event_congestion_slow_traffic, 0, "(L) dichter Verkehr"},
++    {115, event_class_congestion, event_congestion_slow_traffic, 0, "dichter Verkehr"},
 +    {116, event_class_congestion, event_congestion_slow_traffic, 0, "1 km dichter Verkehr"},
 +    {117, event_class_congestion, event_congestion_slow_traffic, 0, "2 km dichter Verkehr"},
 +    {118, event_class_congestion, event_congestion_slow_traffic, 0, "4 km dichter Verkehr"},
 +    {119, event_class_congestion, event_congestion_slow_traffic, 0, "6 km dichter Verkehr"},
 +    {120, event_class_congestion, event_congestion_slow_traffic, 0, "10 km dichter Verkehr"},
 +    {121, event_class_congestion, event_congestion_slow_traffic, 0, "dichter Verkehr zu erwarten"},
-+    {122, event_class_congestion, event_congestion_heavy_traffic, 0, "(L) reger Verkehr"},
++    {122, event_class_congestion, event_congestion_heavy_traffic, 0, "reger Verkehr"},
 +    {123, event_class_congestion, event_congestion_heavy_traffic, 0, "reger Verkehr zu erwarten"},
 +    {124, event_class_congestion, event_congestion_cleared, 1, "störungsfreier Verkehr"},
 +    {126, event_class_congestion, event_congestion_cleared, 1, "Meldungen über Störungen liegen nicht vor"},
@@ -1905,9 +1982,9 @@
 +    {132, event_class_congestion, event_congestion_queue, 0, "Gefahr von stockendem Verkehr"},
 +    {133, event_class_congestion, event_congestion_long_queue, 0, "lange Staus"},
 +    {134, event_class_congestion, event_congestion_slow_traffic, 0, "3 km dichter Verkehr"},
-+    {138, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr, vorsichtig an das Stauende heranfahr"},
-+    {139, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr, Stauende liegt im Kurvenbereich"},
-+    {140, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr, Stauende liegt hinter einer Kuppe"},
++    {138, event_class_congestion, event_congestion_queue, 0, "stockender Verkehr, vorsichtig an das Stauende heranfahren"},
++    {139, event_class_congestion, event_congestion_queue, 0, "stockender Verkehr, Stauende liegt im Kurvenbereich"},
++    {140, event_class_congestion, event_congestion_queue, 0, "stockender Verkehr, Stauende liegt hinter einer Kuppe"},
 +    {141, event_class_congestion, event_congestion_cleared, 1, "alle Unfallstellen geräumt, keine Verkehrsbehinderung mehr"},
 +    {200, event_class_delay, event_delay_delay, 0, "Unfall mit mehreren Fahrzeugen, Zeitverlust"},
 +    {201, event_class_delay, event_delay_delay_possible, 0, "Unfall"},
@@ -2072,13 +2149,13 @@
 +    {375, event_class_delay, event_delay_delay, 0, "umgestürztes Fahrzeug, Zeitverlust"},
 +    {376, event_class_delay, event_delay_delay, 0, "umgestürztes Fahrzeug, es ist mit Zeitverlust zu rechnen"},
 +    {377, event_class_delay, event_delay_long_delay, 0, "umgestürztes Fahrzeug, großer Zeitverlust"},
-+    {379, event_class_congestion, event_congestion_stationary_traffic, 0, "(L) Stau nach vorausgegangenem Unfall"},
++    {379, event_class_congestion, event_congestion_stationary_traffic, 0, "Stau nach vorausgegangenem Unfall"},
 +    {380, event_class_congestion, event_congestion_stationary_traffic, 0, "Staugefahr nach vorausgegangenem Unfall"},
-+    {381, event_class_congestion, event_congestion_queue, 0, "(L) stockender Verkehr nach vorausgegangenem Unfall"},
++    {381, event_class_congestion, event_congestion_queue, 0, "stockender Verkehr nach vorausgegangenem Unfall"},
 +    {382, event_class_congestion, event_congestion_queue, 0, "Gefahr von stockendem Verkehr nach vorausgegangenem Unfall"},
-+    {383, event_class_congestion, event_congestion_slow_traffic, 0, "(L) dichter Verkehr nach vorausgegangenem Unfall"},
-+    {385, event_class_congestion, event_congestion_heavy_traffic, 0, "(L) reger Verkehr nach vorausgegangenem Unfall"},
-+    {387, event_class_delay, event_delay_delay_possible, 0, "(L) dichter Verkehr mit zunehmender Tendenz nach vorausgegan"},
++    {383, event_class_congestion, event_congestion_slow_traffic, 0, "dichter Verkehr nach vorausgegangenem Unfall"},
++    {385, event_class_congestion, event_congestion_heavy_traffic, 0, "reger Verkehr nach vorausgegangenem Unfall"},
++    {387, event_class_delay, event_delay_delay_possible, 0, "dichter Verkehr mit zunehmender Tendenz nach vorausgegangene"},
 +    {388, event_class_delay, event_delay_delay, 0, "vorausgegangener Unfall, Zeitverlust"},
 +    {390, event_class_delay, event_delay_long_delay, 0, "vorausgegangener Unfall, großer Zeitverlust"},
 +    {391, event_class_delay, event_delay_delay_possible, 0, "Unfallaufnahme, Gefahr"},

@@ -21,7 +21,7 @@ PALETTEN = {
     "Citigo Nacht": dict(
         land="#242f3e", ort="#2b3646", wasser="#17263c", wald="#263c3f",
         rand="#1f2835", s1="#38414e", s2="#3f4a59", s3="#4b5666", s4="#746855", bahn="#9a7f50",
-        route="#4f9bff", route_rand="#1f4f8f", zaeh="#f9ab00", stau="#ff5a4e", still="#d33b3b", gesperrt="#ff8a80", text="#9ca5b3", halo="#242f3e",
+        route="#4f9bff", route_rand="#1f4f8f", zaeh="#ffc400", stau="#ff7a1a", still="#ff2d3b", gesperrt="#ff8a80", text="#9ca5b3", halo="#242f3e",
         ort_text="#d0d6de", pfeil="#4f9bff", pfeil_rand="#0d1117", ziel="#ff6b5a"),
 }
 

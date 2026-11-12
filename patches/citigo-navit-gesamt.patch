@@ -1,5 +1,5 @@
---- a/navit/item_def.h	2026-02-08 21:52:36
-+++ navit/item_def.h	2026-11-12 00:00:56
+--- a/navit/item_def.h
++++ b/navit/item_def.h
 @@ -529,6 +529,11 @@
  ITEM(sports_track)
  ITEM(archaeological_site)
@@ -12,8 +12,8 @@
  /* Area */
  ITEM2(0xc0000000, area)
  ITEM2(0xc0000001, area_unspecified)
---- a/navit/item.h	2026-02-08 21:52:36
-+++ navit/item.h	2026-11-12 00:00:56
+--- a/navit/item.h
++++ b/navit/item.h
 @@ -45,6 +45,8 @@
  #define item_is_poly_place(item) ((item).type >= type_poly_place1 && (item).type <= type_poly_place6)
  #define item_is_point(item) ((item).type < type_line)
@@ -23,8 +23,8 @@
  #define item_is_street(item)                                                                                           \
      (((item).type >= type_street_nopass && (item).type <= type_roundabout)                                             \
       || ((item).type >= type_street_pedestrian && (item).type <= type_track_grass)                                     \
---- a/navit/attr_def.h	2026-02-08 21:52:36
-+++ navit/attr_def.h	2026-11-12 00:44:26
+--- a/navit/attr_def.h
++++ b/navit/attr_def.h
 @@ -408,6 +408,8 @@
  ATTR(street_destination_forward)
  ATTR(street_destination_backward)
@@ -34,8 +34,8 @@
  ATTR2(0x0003ffff, type_string_end)
  ATTR2(0x00040000, type_special_begin)
  ATTR(order)
---- a/navit/start_real.c	2026-02-08 21:52:36
-+++ navit/start_real.c	2026-11-12 00:51:14
+--- a/navit/start_real.c
++++ b/navit/start_real.c
 @@ -86,6 +86,26 @@
  #else
      _g_slice_thread_init_nomessage();
@@ -74,8 +74,8 @@
      }
  #endif
      file_init();
---- a/navit/route.c	2026-02-08 21:52:36
-+++ navit/route.c	2026-11-12 00:00:56
+--- a/navit/route.c
++++ b/navit/route.c
 @@ -92,6 +92,7 @@
  #include "graphics.h"
  #include "item.h"
@@ -182,8 +182,8 @@
              route_graph_add_traffic_distortion(rg, profile, item, 0);
          else if (item->type == type_street_turn_restriction_no || item->type == type_street_turn_restriction_only)
              route_graph_add_turn_restriction(rg, item);
---- a/navit/traffic.c	2026-02-08 21:52:36
-+++ navit/traffic.c	2026-11-12 00:01:12
+--- a/navit/traffic.c
++++ b/navit/traffic.c
 @@ -280,6 +280,7 @@
  static struct seg_data * seg_data_new(void);
  static struct item * tm_add_item(struct map *map, enum item_type type, int id_hi, int id_lo,
@@ -241,8 +241,8 @@
  
              tm_item_add_message_data(item, this_->id, speed, delay, data->attrs, route);
  
---- a/navit/navit.c	2026-02-08 21:52:36
-+++ navit/navit.c	2026-11-12 00:44:26
+--- a/navit/navit.c
++++ b/navit/navit.c
 @@ -53,6 +53,7 @@
  #include "speech.h"
  #include "sunriset.h"
@@ -308,8 +308,8 @@
      GList *mapsets;
      struct map *map;
      struct attr attr;
---- a/navit/navigation.c	2026-02-08 21:52:36
-+++ navit/navigation.c	2026-11-11 23:13:52
+--- a/navit/navigation.c
++++ b/navit/navigation.c
 @@ -25,6 +25,7 @@
  #include <glib.h>
  #include "debug.h"
@@ -328,8 +328,8 @@
          this_->attr_next=attr_street_name;
          return 1;
      case attr_street_name:
---- a/navit/CMakeLists.txt	2026-02-08 21:52:36
-+++ navit/CMakeLists.txt	2026-11-12 00:41:04
+--- a/navit/CMakeLists.txt
++++ b/navit/CMakeLists.txt
 @@ -11,7 +11,7 @@
  	event.c file.c geom.c graphics.c gui.c item.c layout.c log.c main.c map.c maps.c
  	linguistics.c mapset.c maptype.c menu.c messages.c bookmarks.c navit.c navit_nls.c navigation.c osd.c param.c phrase.c plugin.c popup.c
@@ -339,8 +339,8 @@
  
  if(NOT USE_PLUGINS)
  	list(APPEND NAVIT_SRC  ${CMAKE_CURRENT_BINARY_DIR}/builtin.c)
---- a/CMakeLists.txt	2026-02-08 21:52:36
-+++ CMakeLists.txt	2026-11-12 00:04:44
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
 @@ -557,6 +557,7 @@
  add_module(speech/iphone "Default" FALSE)
  add_module(traffic/dummy "Default" TRUE)
@@ -349,22 +349,22 @@
  add_module(traffic/traff_android "Default" FALSE)
  add_module(vehicle/android "Default" FALSE)
  add_module(vehicle/iphone "Default" FALSE)
---- a/navit/gui/internal/gui_internal.c	2026-02-08 21:52:36
-+++ navit/gui/internal/gui_internal.c	2026-11-11 23:40:04
+--- a/navit/gui/internal/gui_internal.c
++++ b/navit/gui/internal/gui_internal.c
 @@ -2463,8 +2463,9 @@
  }
  
  static void gui_internal_setup(struct gui_priv *this) {
 -    struct color cbh = {0x9fff, 0x9fff, 0x9fff, 0xffff};
 -    struct color cf = {0xbfff, 0xbfff, 0xbfff, 0xffff};
-+    /* citigo-navi: Fahrzeug-Look - Auswahl in Akzentgrün, Rahmen dezent */
-+    struct color cbh = {0x4b4b, 0xa8a8, 0x2e2e, 0xffff};
++    /* citigo-navi: Fahrzeug-Look - Auswahl in Akzentblau, Rahmen dezent */
++    struct color cbh = {0x1a1a, 0x7373, 0xe8e8, 0xffff};
 +    struct color cf = {0x3a3a, 0x4444, 0x5050, 0xffff};
      struct graphics *gra = this->gra;
      unsigned char *buffer;
      char *gui_file;
---- a/navit/vehicle/wince/vehicle_wince.c	2026-02-08 21:52:36
-+++ navit/vehicle/wince/vehicle_wince.c	2026-11-11 22:49:06
+--- a/navit/vehicle/wince/vehicle_wince.c
++++ b/navit/vehicle/wince/vehicle_wince.c
 @@ -344,8 +344,66 @@
      RegCloseKey(hkResult);
      return 0;
@@ -442,8 +442,8 @@
              dbg(lvl_info, "latitude '%2.4f' longitude %2.4f", priv->geo.lat, priv->geo.lng);
  
          } else {
---- a/navit/citigo_lernen.c	1970-01-01 01:00:00
-+++ navit/citigo_lernen.c	2026-11-12 00:20:05
+--- a/navit/citigo_lernen.c
++++ b/navit/citigo_lernen.c
 @@ -0,0 +1,144 @@
 +/* citigo-navi: persönliches Fahrprofil, siehe citigo_lernen.h */
 +#include <stdio.h>
@@ -589,8 +589,8 @@
 +double cl_eta_faktor(const struct cl_eta *e) {
 +    return e->aktiv ? e->faktor : 1.0;
 +}
---- a/navit/citigo_lernen.h	1970-01-01 01:00:00
-+++ navit/citigo_lernen.h	2026-11-11 23:12:48
+--- a/navit/citigo_lernen.h
++++ b/navit/citigo_lernen.h
 @@ -0,0 +1,66 @@
 +/*
 + * citigo-navi: persönliches Fahrprofil und Live-Korrektur der Ankunftszeit.
@@ -658,8 +658,8 @@
 +double cl_eta_faktor(const struct cl_eta *e);
 +
 +#endif
---- a/navit/citigo_segmente.c	1970-01-01 01:00:00
-+++ navit/citigo_segmente.c	2026-11-12 00:20:05
+--- a/navit/citigo_segmente.c
++++ b/navit/citigo_segmente.c
 @@ -0,0 +1,183 @@
 +/* citigo-navi: Lernen je Straßenabschnitt, siehe citigo_segmente.h */
 +#include <stdio.h>
@@ -844,8 +844,8 @@
 +    }
 +    return anzahl;
 +}
---- a/navit/citigo_segmente.h	1970-01-01 01:00:00
-+++ navit/citigo_segmente.h	2026-11-11 23:36:04
+--- a/navit/citigo_segmente.h
++++ b/navit/citigo_segmente.h
 @@ -0,0 +1,52 @@
 +/*
 + * citigo-navi: Lernen je Straßenabschnitt (Navit-Item) und Zeitfenster.
@@ -899,8 +899,8 @@
 +int cs_rotation(const unsigned long *groessen, const double *zeiten, int n, unsigned long grenze, int *loeschen);
 +
 +#endif
---- a/navit/citigo_eco.c	1970-01-01 01:00:00
-+++ navit/citigo_eco.c	2026-11-12 00:40:47
+--- a/navit/citigo_eco.c
++++ b/navit/citigo_eco.c
 @@ -0,0 +1,69 @@
 +/* citigo-navi: Eco-Wert, siehe citigo_eco.h */
 +#include <string.h>
@@ -971,8 +971,8 @@
 +    default: return "sehr gleichmäßig gefahren";
 +    }
 +}
---- a/navit/citigo_eco.h	1970-01-01 01:00:00
-+++ navit/citigo_eco.h	2026-11-12 00:40:26
+--- a/navit/citigo_eco.h
++++ b/navit/citigo_eco.h
 @@ -0,0 +1,25 @@
 +/*
 + * citigo-navi: Eco-Wert aus dem Fahrverhalten (nur aus Geschwindigkeit/Zeit, funktioniert ohne Fahrzeugdaten).
@@ -999,8 +999,8 @@
 +const char *eco_tipp_text(enum eco_tipp t);
 +
 +#endif
---- a/navit/citigo_navit.c	1970-01-01 01:00:00
-+++ navit/citigo_navit.c	2026-11-12 00:44:26
+--- a/navit/citigo_navit.c
++++ b/navit/citigo_navit.c
 @@ -0,0 +1,317 @@
 +/*
 + * citigo-navi: Anbindung von citigo_lernen.c an Navit.
@@ -1319,8 +1319,8 @@
 +        return NULL;
 +    return cn_hinweis;
 +}
---- a/navit/citigo_navit.h	1970-01-01 01:00:00
-+++ navit/citigo_navit.h	2026-11-12 00:44:26
+--- a/navit/citigo_navit.h
++++ b/navit/citigo_navit.h
 @@ -0,0 +1,16 @@
 +#ifndef CITIGO_NAVIT_H
 +#define CITIGO_NAVIT_H
@@ -1338,8 +1338,8 @@
 +void citigo_navit_hinweis_setzen(const char *text);
 +const char *citigo_navit_hinweis(void);
 +#endif
---- a/navit/citigo_tmc.c	1970-01-01 01:00:00
-+++ navit/citigo_tmc.c	2026-11-12 00:20:05
+--- a/navit/citigo_tmc.c
++++ b/navit/citigo_tmc.c
 @@ -0,0 +1,71 @@
 +/* citigo-navi: RDS-TMC-Dekoder, siehe citigo_tmc.h */
 +#include <string.h>
@@ -1412,8 +1412,8 @@
 +    t->meldungen++;
 +    return 1;
 +}
---- a/navit/citigo_tmc.h	1970-01-01 01:00:00
-+++ navit/citigo_tmc.h	2026-11-11 23:55:07
+--- a/navit/citigo_tmc.h
++++ b/navit/citigo_tmc.h
 @@ -0,0 +1,39 @@
 +/*
 + * citigo-navi: RDS-TMC-Dekoder (ALERT-C, ISO 14819-1), reine Logik.
@@ -1454,8 +1454,8 @@
 +               struct tmc_meldung *m);
 +
 +#endif
---- a/navit/traffic/citigo_tmc/traffic_citigo_tmc.c	1970-01-01 01:00:00
-+++ navit/traffic/citigo_tmc/traffic_citigo_tmc.c	2026-11-12 00:44:26
+--- a/navit/traffic/citigo_tmc/traffic_citigo_tmc.c
++++ b/navit/traffic/citigo_tmc/traffic_citigo_tmc.c
 @@ -0,0 +1,463 @@
 +/*
 + * citigo-navi: TMC-Verkehrsmeldungen über den UKW-Empfänger des Navis (offline, ohne Handy).
@@ -1920,12 +1920,12 @@
 +void plugin_init(void) {
 +    plugin_register_category_traffic("citigo_tmc", traffic_citigo_tmc_new);
 +}
---- a/navit/traffic/citigo_tmc/CMakeLists.txt	1970-01-01 01:00:00
-+++ navit/traffic/citigo_tmc/CMakeLists.txt	2026-11-12 00:09:55
+--- a/navit/traffic/citigo_tmc/CMakeLists.txt
++++ b/navit/traffic/citigo_tmc/CMakeLists.txt
 @@ -0,0 +1 @@
 +module_add_library(traffic_citigo_tmc traffic_citigo_tmc.c ../../citigo_tmc.c)
---- a/navit/traffic/citigo_tmc/citigo_ecl.h	1970-01-01 01:00:00
-+++ navit/traffic/citigo_tmc/citigo_ecl.h	2026-11-12 00:44:51
+--- a/navit/traffic/citigo_tmc/citigo_ecl.h
++++ b/navit/traffic/citigo_tmc/citigo_ecl.h
 @@ -0,0 +1,851 @@
 +/* Erzeugt von scripts/ecl-umwandeln.py aus BASt ECL 4.01 (CC BY 4.0). Nicht von Hand ändern. */
 +struct citigo_ecl { unsigned short code; enum event_class klasse; enum event_type typ; unsigned char aufhebung; const char *text; };
@@ -2778,3 +2778,140 @@
 +    {2006, event_class_restriction, event_restriction_closed, 0, "gesperrt für Fahrzeuge mit weniger als 3 Insassen"},
 +    {2007, event_class_restriction, event_restriction_closed, 0, "gesperrt für Fahrzeuge mit nur einem Insassen"},
 +};
+--- a/navit/gui/internal/gui_internal_keyboard.c
++++ b/navit/gui/internal/gui_internal_keyboard.c
+@@ -199,6 +199,10 @@
+     max_w=max_w/8;
+     max_h=max_h/8; // Allows 3 results in the list when searching for Towns
+     wkbd->p.y=max_h*2;
++    if (((mode & VKBD_LAYOUT_MASK) == VKBD_LATIN_UPPER) || ((mode & VKBD_LAYOUT_MASK) == VKBD_LATIN_LOWER)) {
++        max_w=this->root.w/11;
++        wkbd->cols=11;
++    }
+     if (((mode & VKBD_LAYOUT_MASK) == VKBD_CYRILLIC_UPPER)
+             || ((mode & VKBD_LAYOUT_MASK) == VKBD_CYRILLIC_LOWER)
+             || ((mode & VKBD_LAYOUT_MASK) == VKBD_GREEK_UPPER)
+@@ -208,47 +212,51 @@
+         wkbd->cols=9;
+     }
+ 
+-    if ((mode & VKBD_LAYOUT_MASK) == VKBD_LATIN_UPPER) {
+-        for (i = 0 ; i < 26 ; i++) {
+-            char text[]= {'A'+i,'\0'};
+-            KEY(text);
+-        }
+-        gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
+-        if (!(mode & VKBD_MASK_7)) {
+-            KEY("-");
+-            KEY("'");
+-            wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+-            wk->datai = mode | VKBD_FLAG_1024;
+-        } else {
+-            wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+-            wk->datai = mode | VKBD_FLAG_1024;
+-            SWCASE();
++    if ((mode & VKBD_LAYOUT_MASK) == VKBD_LATIN_UPPER) { /* citigo: QWERTZ, 11 Spalten */
++        static const char *const reihen[] = {"Q","W","E","R","T","Z","U","I","O","P","Ü","A","S","D","F","G","H","J","K","L","Ö","Ä","Y","X","C","V","B","N","M"};
++        for (i = 0 ; i < 22 ; i++)
++            KEY((char *)reihen[i]);
++        SWCASE();
++        for (i = 22 ; i < 29 ; i++)
++            KEY((char *)reihen[i]);
++        KEY("-");
++        KEY("'");
++        gui_internal_keyboard_key(this, wkbd, backspace,"\b",max_w,max_h);
++        if (mode & VKBD_MASK_7)
+             MODE(VKBD_NUMERIC);
+-
+-        }
++        else
++            SPACER();
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk->datai = mode | VKBD_FLAG_1024;
++        KEY("ß");
++        for (i = 0 ; i < 5 ; i++)   /* breite Leertaste */
++            gui_internal_keyboard_key(this, wkbd, i == 2 ? space : ""," ",max_w,max_h);
++        KEY(".");
++        KEY("/");
+         UMLAUT();
+-        gui_internal_keyboard_key(this, wkbd, backspace,"\b",max_w,max_h);
+     }
+-    if ((mode & VKBD_LAYOUT_MASK) == VKBD_LATIN_LOWER) {
+-        for (i = 0 ; i < 26 ; i++) {
+-            char text[]= {'a'+i,'\0'};
+-            KEY(text);
+-        }
+-        gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
+-        if (!(mode & VKBD_MASK_7)) {
+-            KEY("-");
+-            KEY("'");
+-            wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+-            wk->datai = mode | VKBD_FLAG_1024;
+-        } else {
+-            wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+-            wk->datai = mode | VKBD_FLAG_1024;
+-            SWCASE();
+-
++    if ((mode & VKBD_LAYOUT_MASK) == VKBD_LATIN_LOWER) { /* citigo: QWERTZ, 11 Spalten */
++        static const char *const reihen[] = {"q","w","e","r","t","z","u","i","o","p","ü","a","s","d","f","g","h","j","k","l","ö","ä","y","x","c","v","b","n","m"};
++        for (i = 0 ; i < 22 ; i++)
++            KEY((char *)reihen[i]);
++        SWCASE();
++        for (i = 22 ; i < 29 ; i++)
++            KEY((char *)reihen[i]);
++        KEY("-");
++        KEY("'");
++        gui_internal_keyboard_key(this, wkbd, backspace,"\b",max_w,max_h);
++        if (mode & VKBD_MASK_7)
+             MODE(VKBD_NUMERIC);
+-        }
++        else
++            SPACER();
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk->datai = mode | VKBD_FLAG_1024;
++        KEY("ß");
++        for (i = 0 ; i < 5 ; i++)   /* breite Leertaste */
++            gui_internal_keyboard_key(this, wkbd, i == 2 ? space : ""," ",max_w,max_h);
++        KEY(".");
++        KEY("/");
+         UMLAUT();
+-        gui_internal_keyboard_key(this, wkbd, backspace,"\b",max_w,max_h);
+     }
+     if ((mode & VKBD_LAYOUT_MASK) == VKBD_NUMERIC) {
+         for (i = 0 ; i < 10 ; i++) {
+--- a/navit/gui/internal/gui_internal_widget.c
++++ b/navit/gui/internal/gui_internal_widget.c
+@@ -172,8 +172,31 @@
+ static void gui_internal_label_render(struct gui_priv *this, struct widget *w) {
+     struct point pnt=w->p;
+     gui_internal_background_render(this, w);
+-    if (w->state & STATE_EDIT)
+-        graphics_draw_rectangle(this->gra, this->highlight_background, &pnt, w->w, w->h);
++    if (w->state & STATE_EDIT) {
++        /* citigo-navi: Suchfeld wie im modernen Fahrzeug - dunkelgraues Feld, blaue Linie unten, Schreibmarke */
++        static struct graphics_gc *feld, *linie;
++        struct point u;
++        if (!feld) {
++            struct color cf = {0x2626, 0x2f2f, 0x3939, 0xffff}, cl = {0x4c4c, 0x8d8d, 0xf6f6, 0xffff};
++            feld = graphics_gc_new(this->gra);
++            graphics_gc_set_foreground(feld, &cf);
++            linie = graphics_gc_new(this->gra);
++            graphics_gc_set_foreground(linie, &cl);
++        }
++        graphics_draw_rectangle(this->gra, feld, &pnt, w->w, w->h);
++        u.x = pnt.x;
++        u.y = pnt.y + w->h - 3;
++        graphics_draw_rectangle(this->gra, linie, &u, w->w, 3);
++        u.x = pnt.x + 3;
++        if (w->text && *w->text && !(w->flags2 & 1)) {
++            struct point bb[4];
++            graphics_get_text_bbox(this->gra, this->fonts[w->font_idx], w->text, 0x10000, 0x0, bb, 0);
++            u.x += bb[2].x - bb[0].x;
++        }
++        u.y = pnt.y + w->h / 6;
++        if (u.x < pnt.x + w->w - 3)
++            graphics_draw_rectangle(this->gra, linie, &u, 2, w->h * 2 / 3);
++    }
+     if (w->text) {
+         char *text;
+         char *startext=(char*)g_alloca(strlen(w->text)+1);

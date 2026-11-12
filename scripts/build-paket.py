@@ -84,8 +84,8 @@ def patch_config(xml: str) -> str:
     alt_car = alt_car[:alt_car.index('</vehicleprofile>')]
     kopf = alt_car[:alt_car.index('>') + 1]
     # Routing-Speicher: Navit-Vorgabe 4:25%,8:40000,18:10000 braucht für 58 km ~55 MB (Linux-Messung) -
-    # zu viel für das Navi. Nebenstraßen nur nahe Start/Ziel, Hauptstraßen im mittleren, Autobahnen im weiten Umkreis.
-    kopf = re.sub(r'route_depth="[^"]*"', 'route_depth="4:15%,8:12000,18:2500"', kopf)
+    # zu viel für das Navi. Gemessen (Linux): 4:5%,8:5000,18:1000 findet Köln/Frankfurt/München, -15..-23 % Speicher.
+    kopf = re.sub(r'route_depth="[^"]*"', 'route_depth="4:5%,8:5000,18:1000"', kopf)
     neu_car = kopf + """
 \t\t\t<roadprofile item_types="street_0,street_service,street_parking_lane" speed="10"/>
 \t\t\t<roadprofile item_types="living_street" speed="7"/>
@@ -133,6 +133,8 @@ def patch_config(xml: str) -> str:
     if inc_user not in xml or inc_share not in xml:
         sys.exit("Layout-Includes nicht gefunden")
     xml = xml.replace(inc_user, "", 1).replace(inc_share, "\n".join(eingebettet), 1)
+    # Layout „Route" (nur Routenlinie, leere Karte) aus der Auswahl nehmen
+    xml = re.sub(r'<layout name="Route".*?</layout>', '', xml, count=1, flags=re.S)
     # Eigenes schlankes Layout (scripts/layout-citigo.py), Tag/Nacht nach Sonnenstand + im Tunnel
     xml = re.sub(r'default_layout="[^"]*"', 'default_layout="Citigo Tag" tunnel_nightlayout="1"', xml, count=1)
     # Leistung auf dem alten Cartesio:
@@ -147,7 +149,7 @@ def patch_config(xml: str) -> str:
                       'text_background="#101418" on_map_click=\'menu("#Map Point")\'>', 1)
     # „Wohin?"-Seite: große Kacheln wie im Fahrzeug-Navi
     wohin = """<a name='Wohin'><text>Wohin?</text>
-\t\t\t\t<img src='gui_town' onclick='town()'><text>Adresse</text></img>
+\t\t\t\t<img src='gui_search' onclick='town()'><text>Adresse</text></img>
 \t\t\t\t<img src='gui_formerdests' onclick='formerdests()'><text>Letzte Ziele</text></img>
 \t\t\t\t<img src='gui_bookmark' onclick='bookmarks()'><text>Favoriten</text></img>
 \t\t\t\t<img cond='navit.route.route_status&amp;1' src='gui_zoom_route' onclick='navit.zoom_to_route();redraw_map();back_to_map()'><text>Route zeigen</text></img>
@@ -158,9 +160,17 @@ def patch_config(xml: str) -> str:
     haupt_alt = "<a name='Main Menu'><text>Main menu</text>"
     if haupt_alt not in xml:
         sys.exit("Hauptmenü nicht gefunden")
-    xml = xml.replace(haupt_alt, haupt_alt + "\n\t\t\t\t\t<a href='#Wohin'><img src='gui_search'><text>Wohin?</text></img></a>"
-                      "\n\t\t\t\t\t<img src='gui_map' onclick='back_to_map()'><text>Karte</text></img>"
-                      "\n\t\t\t\t\t<img src='gui_home' onclick='navit.citigo_home()'><text>Start</text></img>", 1)
+    # Menü (≡): genau 6 Kacheln = 2 Reihen à 3, passt ohne Scrollen auf 480x272.
+    # Kartenansicht steht oben links (Karten-Symbol), daher keine eigene Kachel.
+    xml = xml.replace(haupt_alt, "<a name='Main Menu'><text>Menü</text>"
+                      "\n\t\t\t\t\t<img src='gui_search' onclick='town()'><text>Ziel suchen</text></img>"
+                      "\n\t\t\t\t\t<img src='gui_formerdests' onclick='formerdests()'><text>Letzte Ziele</text></img>"
+                      "\n\t\t\t\t\t<img src='gui_bookmark' onclick='bookmarks()'><text>Favoriten</text></img>"
+                      "\n\t\t\t\t\t<img cond='navit.route.route_status&amp;1' src='gui_stop' onclick='abort_navigation();back_to_map()'><text>Route beenden</text></img>"
+                      "\n\t\t\t\t\t<img cond='!(navit.route.route_status&amp;1)' src='gui_tagnacht' onclick='navit.switch_layout_day_night(&quot;manual_toggle&quot;);back_to_map()'><text>Tag / Nacht</text></img>"
+                      "\n\t\t\t\t\t<a href='#Settings'><img src='gui_settings'><text>Einstellungen</text></img></a>"
+                      "\n\t\t\t\t\t<img src='gui_citigo_start' onclick='navit.citigo_home()'><text>Start</text></img>"
+                      "\n\t\t\t\t</a>\n\t\t\t<a name='Hauptmenue alt'><text>alt</text>", 1)
     for alt in ("<a href='#Actions'><img src='gui_actions'>Actions</img></a>",
                 "<a href='#Tools'><img src='gui_tools'><text>Tools</text></img></a>",
                 "<img src='gui_about' onclick='about()'><text>About</text></img>",
@@ -168,9 +178,11 @@ def patch_config(xml: str) -> str:
         if alt not in xml:
             sys.exit("Hauptmenü-Eintrag nicht gefunden: " + alt)
         xml = xml.replace(alt, "", 1)
-    xml = xml.replace("<a href='#Route'><img src='gui_settings'><text>Route</text></img></a>",
-                      "<a href='#Route'><img src='gui_zoom_route'><text>Route</text></img></a>", 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'navit.citigo_hinweis', 'route_depth="4:15%,8:12000,18:2500"'):
+    # Beenden nur noch unter Einstellungen
+    xml = xml.replace("<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>",
+                      "<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>"
+                      "<img src='gui_quit' onclick='quit()'><text>Navit beenden</text></img>", 1)
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'Ziel suchen', 'Navit beenden', 'navit.citigo_hinweis', 'route_depth="4:5%,8:5000,18:1000"'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     return xml
@@ -241,6 +253,13 @@ def main() -> int:
         shutil.copy2(BACKUP / "Apps" / "ManualReader" / dll, APP / dll)
     for k in (ROOT / "assets" / "knoepfe").glob("*.png"):
         shutil.copy2(k, APP / "icons" / k.name)
+    symbole = ROOT / "assets" / "gui-symbole"
+    if not any(symbole.glob("*.png")):
+        sys.exit("assets/gui-symbole fehlt - erst scripts/gui-symbole.py ausführen")
+    for k in symbole.glob("*.png"):
+        shutil.copy2(k, APP / "icons" / k.name)
+    for alt in (APP / "icons").glob("gui_*.svg*"):   # SVG würde sonst vor der PNG-Größe gewinnen
+        alt.unlink()
     icon = ROOT / "assets" / "icon_navit-app.png"
     if icon.exists():
         shutil.copy2(icon, APP / icon.name)

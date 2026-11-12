@@ -11,3 +11,5 @@ skin-neu/
 geraet/start/*.exe
 geraet/start/daten/
 build-check/
+geraet-logs/
+build-linux/

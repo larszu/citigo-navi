@@ -83,6 +83,9 @@ def patch_config(xml: str) -> str:
     alt_car = xml[xml.index('<vehicleprofile name="car" '):]
     alt_car = alt_car[:alt_car.index('</vehicleprofile>')]
     kopf = alt_car[:alt_car.index('>') + 1]
+    # Routing-Speicher: Navit-Vorgabe 4:25%,8:40000,18:10000 braucht für 58 km ~55 MB (Linux-Messung) -
+    # zu viel für das Navi. Nebenstraßen nur nahe Start/Ziel, Hauptstraßen im mittleren, Autobahnen im weiten Umkreis.
+    kopf = re.sub(r'route_depth="[^"]*"', 'route_depth="4:15%,8:12000,18:2500"', kopf)
     neu_car = kopf + """
 \t\t\t<roadprofile item_types="street_0,street_service,street_parking_lane" speed="10"/>
 \t\t\t<roadprofile item_types="living_street" speed="7"/>
@@ -153,7 +156,7 @@ def patch_config(xml: str) -> str:
         xml = xml.replace(alt, "", 1)
     xml = xml.replace("<a href='#Route'><img src='gui_settings'><text>Route</text></img></a>",
                       "<a href='#Route'><img src='gui_zoom_route'><text>Route</text></img></a>", 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'navit.citigo_hinweis'):
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'navit.citigo_hinweis', 'route_depth="4:15%,8:12000,18:2500"'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     return xml

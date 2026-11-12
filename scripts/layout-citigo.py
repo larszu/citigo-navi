@@ -73,7 +73,9 @@ def layout(name: str, p: dict) -> str:
     a('\t<layer name="flaechen">')
     a(f'\t\t<itemgra item_types="poly_town" order="7-"><polygon color="{p["ort"]}"/></itemgra>')
     a(f'\t\t<itemgra item_types="poly_wood,poly_park,poly_nature_reserve" order="9-"><polygon color="{p["wald"]}"/></itemgra>')
-    a(f'\t\t<itemgra item_types="poly_water,poly_reservoir,poly_water_tiled" order="5-"><polygon color="{p["wasser"]}"/></itemgra>')
+    # poly_water_tiled (Meeresfläche aus der Küstenlinie) bewusst NICHT: im zugeschnittenen Nord-Teil
+    # erzeugt maptool daraus eine Wasserfläche über ganz Deutschland -> Karte wirkte „nicht geladen"
+    a(f'\t\t<itemgra item_types="poly_water,poly_reservoir" order="5-"><polygon color="{p["wasser"]}"/></itemgra>')
     a(f'\t\t<itemgra item_types="water_river,water_canal" order="9-"><polyline width="4" color="{p["wasser"]}"/></itemgra>')
     a('\t</layer>')
 

@@ -1,0 +1,58 @@
+# Passiv: beobachtet nur, tippt nie (sicher während der Fahrt)
+warte 40000
+speicher
+ps
+fenster
+bild p01
+speicher
+warte 60000
+bild p02
+speicher
+warte 60000
+bild p03
+speicher
+warte 60000
+bild p04
+speicher
+warte 60000
+bild p05
+speicher
+ps
+fenster
+warte 60000
+bild p06
+speicher
+warte 60000
+bild p07
+speicher
+warte 60000
+bild p08
+speicher
+warte 60000
+bild p09
+speicher
+warte 60000
+bild p10
+speicher
+ps
+fenster
+warte 60000
+bild p11
+speicher
+warte 60000
+bild p12
+speicher
+warte 60000
+bild p13
+speicher
+warte 60000
+bild p14
+speicher
+warte 60000
+bild p15
+speicher
+ps
+fenster
+warte 60000
+reg HKLM Software
+Fore

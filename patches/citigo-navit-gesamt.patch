@@ -2780,6 +2780,17 @@
 +};
 --- a/navit/gui/internal/gui_internal_keyboard.c
 +++ b/navit/gui/internal/gui_internal_keyboard.c
+@@ -171,8 +171,8 @@
+     int i, max_w=this->root.w, max_h=this->root.h;
+     int render=0;
+     char *space="_";
+-    char *backspace="←";
+-    char *hide="▼";
++    char *backspace="«";   /* citigo: Roboto hat keine Pfeilzeichen */
++    char *hide="Liste";
+     char *unhide="▲";
+ 
+     if (wkbdb) {
 @@ -199,6 +199,10 @@
      max_w=max_w/8;
      max_h=max_h/8; // Allows 3 results in the list when searching for Towns
@@ -2826,7 +2837,7 @@
 -        }
 +        else
 +            SPACER();
-+        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
 +        wk->datai = mode | VKBD_FLAG_1024;
 +        KEY("ß");
 +        for (i = 0 ; i < 5 ; i++)   /* breite Leertaste */
@@ -2867,7 +2878,7 @@
 -        }
 +        else
 +            SPACER();
-+        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
 +        wk->datai = mode | VKBD_FLAG_1024;
 +        KEY("ß");
 +        for (i = 0 ; i < 5 ; i++)   /* breite Leertaste */
@@ -2879,6 +2890,69 @@
      }
      if ((mode & VKBD_LAYOUT_MASK) == VKBD_NUMERIC) {
          for (i = 0 ; i < 10 ; i++) {
+@@ -276,7 +284,7 @@
+             MODE(VKBD_GREEK_UPPER);
+             KEY("-");
+             KEY("'");
+-            wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++            wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+             wk->datai = mode | VKBD_FLAG_1024;
+             SPACER();
+             SPACER();
+@@ -287,7 +295,7 @@
+                 MODE(VKBD_GREEK_UPPER);
+             MODE(VKBD_CYRILLIC_UPPER);
+             MODE(VKBD_CYRILLIC_LOWER);
+-            wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++            wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+             wk->datai = mode | VKBD_FLAG_1024;
+             MODE(VKBD_LATIN_UPPER);
+             MODE(VKBD_LATIN_LOWER);
+@@ -409,7 +417,7 @@
+         SPACER();
+         gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
+ 
+-        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+         wk->datai = mode | VKBD_FLAG_1024;
+ 
+         SWCASE();
+@@ -462,7 +470,7 @@
+         SPACER();
+         gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
+ 
+-        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+         wk->datai = mode | VKBD_FLAG_1024;
+ 
+         SWCASE();
+@@ -515,7 +523,7 @@
+         SPACER();
+         gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
+ 
+-        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+         wk->datai = mode | VKBD_FLAG_1024;
+ 
+         SWCASE();
+@@ -568,7 +576,7 @@
+         SPACER();
+         gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
+ 
+-        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+         wk->datai = mode | VKBD_FLAG_1024;
+ 
+         SWCASE();
+@@ -609,7 +617,7 @@
+         gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
+         SPACER();
+ 
+-        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 0, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
+         wk->datai = mode | VKBD_FLAG_1024;
+ 
+         SPACER();
 --- a/navit/gui/internal/gui_internal_widget.c
 +++ b/navit/gui/internal/gui_internal_widget.c
 @@ -172,8 +172,31 @@
@@ -2915,3 +2989,52 @@
      if (w->text) {
          char *text;
          char *startext=(char*)g_alloca(strlen(w->text)+1);
+--- a/navit/graphics/win32/graphics_win32.c
++++ b/navit/graphics/win32/graphics_win32.c
+@@ -1,6 +1,7 @@
+ #include <windows.h>
+ #include <windowsx.h>
+ #include <wingdi.h>
++#include <tchar.h>
+ #include <glib.h>
+ #include <math.h>
+ #include <stdio.h>
+@@ -116,6 +117,25 @@
+ #define EZ_ATTR_ITALIC        2
+ #define EZ_ATTR_UNDERLINE     4
+ #define EZ_ATTR_STRIKEOUT     8
++
++/* citigo-navi: einheitliche Schrift Roboto Medium (Apache 2.0) aus dem Programmordner laden.
++ * Fehlt die Datei oder kann das System sie nicht laden, bleibt es bei Arial. */
++static const TCHAR *citigo_schrift(const TCHAR *wunsch) {
++    static int geladen = -1;
++    if (geladen < 0) {
++        TCHAR pfad[MAX_PATH];
++        TCHAR *slash;
++        geladen = 0;
++        if (GetModuleFileName(NULL, pfad, MAX_PATH)) {
++            slash = _tcsrchr(pfad, TEXT('\\'));
++            if (slash && (slash - pfad) + 20 < MAX_PATH) {
++                _tcscpy(slash + 1, TEXT("Roboto-Medium.ttf"));
++                geladen = AddFontResource(pfad) > 0;
++            }
++        }
++    }
++    return geladen ? TEXT("Roboto") : wunsch;
++}
+ 
+ HFONT EzCreateFont (HDC hdc, TCHAR * szFaceName, int iDeciPtHeight,
+                     int iDeciPtWidth, int iAttributes, BOOL fLogRes) {
+@@ -164,10 +184,10 @@
+     lf.lfCharSet        = DEFAULT_CHARSET ;
+     lf.lfOutPrecision   = 0 ;
+     lf.lfClipPrecision  = 0 ;
+-    lf.lfQuality        = 0 ;
++    lf.lfQuality        = ANTIALIASED_QUALITY ;
+     lf.lfPitchAndFamily = 0 ;
+ 
+-    lstrcpy (lf.lfFaceName, szFaceName) ;
++    lstrcpy (lf.lfFaceName, citigo_schrift(szFaceName)) ;
+ 
+     hFont = CreateFontIndirect (&lf) ;
+ 

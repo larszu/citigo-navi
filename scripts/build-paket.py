@@ -36,7 +36,7 @@ GRUEN, LEISTE, TEXT_LEISE, TEXT = "#2f7d1f", "#12171d", "#9aa5b1", "#ffffff"
 OSD_BLOCK = f"""<!-- citigo-navi: eigene Bedienelemente -->
 \t\t<!-- ohne Route -->
 \t\t<osd type="button" src="citigo_home" command="citigo_home()" x="8" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
-\t\t<osd type="text" label="  Wohin?" command="gui.menu(1,&quot;#Wohin&quot;)" x="60" y="8" w="360" h="44" font_size="300" align="4" background_color="{LEISTE}" text_color="{TEXT_LEISE}" enable_expression="{FREI}"/>
+\t\t<osd type="button" src="citigo_wohin" command="gui.menu(1,&quot;#Wohin&quot;)" x="60" y="8" w="360" h="44" use_overlay="true" enable_expression="{FREI}"/>
 \t\t<osd type="button" src="citigo_menu" command="gui.menu(1)" x="-52" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
 \t\t<osd type="text" label="${{tracking.item.street_name}} ${{tracking.item.street_name_systematic}}" x="0" y="-32" w="100%" h="32" font_size="260" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="vehicle.position_valid &amp;&amp; {FREI}"/>
 \t\t<!-- mit Route: Abbiegebanner -->
@@ -182,7 +182,7 @@ def patch_config(xml: str) -> str:
     xml = xml.replace("<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>",
                       "<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>"
                       "<img src='gui_quit' onclick='quit()'><text>Navit beenden</text></img>", 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'Ziel suchen', 'Navit beenden', 'navit.citigo_hinweis', 'route_depth="4:5%,8:5000,18:1000"'):
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'citigo_wohin', 'Ziel suchen', 'Navit beenden', 'navit.citigo_hinweis', 'route_depth="4:5%,8:5000,18:1000"'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     return xml
@@ -260,6 +260,7 @@ def main() -> int:
         shutil.copy2(k, APP / "icons" / k.name)
     for alt in (APP / "icons").glob("gui_*.svg*"):   # SVG würde sonst vor der PNG-Größe gewinnen
         alt.unlink()
+    shutil.copy2(ROOT / "assets" / "schrift" / "Roboto-Medium.ttf", APP / "Roboto-Medium.ttf")
     icon = ROOT / "assets" / "icon_navit-app.png"
     if icon.exists():
         shutil.copy2(icon, APP / icon.name)

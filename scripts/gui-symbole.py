@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Erzeugt flache Menü-Symbole für Navit (gui_*.png in 32/48/64 px) - Stil wie moderne Fahrzeug-UIs:
+"""Erzeugt flache Menü-Symbole und die Kartenknöpfe für Navit (gui_*.png in 32/48/64 px) - Stil wie moderne Fahrzeug-UIs:
 farbiger Kreis, weißes Linien-Symbol. Ausgabe: assets/gui-symbole/ (wird von build-paket.py kopiert).
 Braucht rsvg-convert (brew install librsvg)."""
 import pathlib
@@ -8,6 +8,9 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 AUS = ROOT / "assets" / "gui-symbole"
+KNOEPFE = ROOT / "assets" / "knoepfe"
+SCHRIFT = ROOT / "assets" / "schrift" / "Roboto-Medium.ttf"
+FLAECHE, TEXT_LEISE = "#12171d", "#c4cbd3"
 GROESSEN = (32, 48, 64)
 
 BLAU, TUERKIS, GELB, GRUEN, ROT, GRAU, DUNKEL, LILA = (
@@ -93,6 +96,50 @@ def main():
         (AUS / f"{name}.png").write_bytes((AUS / f"{name}_64_64.png").read_bytes())
         (AUS / f"{name}.svg").unlink()
     print(f"{len(alle)} Symbole in {AUS}")
+    knoepfe()
+
+
+# Kartenknöpfe: gleicher Kreis, gleiche Linienstärke, gleiche Symbole wie im Menü
+KARTE = {
+    "citigo_home": SYMBOLE["gui_citigo_start"][1],
+    "citigo_menu": SYMBOLE["gui_menu"][1],
+    "citigo_zoom_in": SYMBOLE["gui_plus"][1],
+    "citigo_zoom_out": SYMBOLE["gui_minus"][1],
+    "citigo_follow": '<circle cx="12" cy="12" r="4"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>',
+    "citigo_sound_on": SYMBOLE["gui_sound"][1],
+    "citigo_sound_off": SYMBOLE["gui_sound_off"][1],
+    "citigo_stop": SYMBOLE["gui_stop"][1],
+}
+
+
+def knopf_svg(inhalt, farbe=FLAECHE, b=44, h=44, extra=""):
+    r = h / 2 - 2
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{b}" height="{h}" viewBox="0 0 {b} {h}">'
+            f'<rect x="2" y="3" width="{b-4}" height="{h-4}" rx="{r}" fill="#000" opacity="0.28"/>'
+            f'<rect x="2" y="2" width="{b-4}" height="{h-4}" rx="{r}" fill="{farbe}"/>'
+            f'<g transform="translate(10 10)" fill="none" stroke="#fff" stroke-width="2.2" '
+            f'stroke-linecap="round" stroke-linejoin="round">{inhalt}</g>{extra}</svg>')
+
+
+def knoepfe():
+    for name, inhalt in KARTE.items():
+        farbe = "#d93025" if name == "citigo_stop" else FLAECHE
+        (KNOEPFE / f"{name}.svg").write_text(knopf_svg(inhalt, farbe))
+        subprocess.run(["rsvg-convert", "-o", str(KNOEPFE / f"{name}.png"), str(KNOEPFE / f"{name}.svg")], check=True)
+    # Suchleiste „Wohin?“: Pille mit Lupe, Text in Roboto Medium (fest eingebrannt, unabhängig von Gerätefonts)
+    from PIL import Image, ImageDraw, ImageFont
+    b, h, f = 360, 44, 4
+    lupe = SYMBOLE["gui_search"][1].replace('stroke="#fff"', '')
+    svg = knopf_svg(f'<g stroke="{TEXT_LEISE}">{lupe}</g>', FLAECHE, b, h)
+    (KNOEPFE / "citigo_wohin.svg").write_text(svg)
+    roh = KNOEPFE / "citigo_wohin.png"
+    subprocess.run(["rsvg-convert", "-w", str(b * f), "-h", str(h * f), "-o", str(roh), str(KNOEPFE / "citigo_wohin.svg")], check=True)
+    bild = Image.open(roh).convert("RGBA")
+    zeichnen = ImageDraw.Draw(bild)
+    schrift = ImageFont.truetype(str(SCHRIFT), 18 * f)
+    zeichnen.text((46 * f, h * f // 2), "Wohin?", font=schrift, fill=TEXT_LEISE, anchor="lm")
+    bild.resize((b, h), Image.LANCZOS).save(roh)
+    print(f"{len(KARTE) + 1} Kartenknöpfe in {KNOEPFE}")
 
 
 if __name__ == "__main__":

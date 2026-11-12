@@ -1,0 +1,42 @@
+# Testlauf: Startbildschirm, Navit, Menü, Adresssuche, Citigo Start (Koordinaten 480x272)
+warte 45000
+speicher
+ps
+fenster
+bild t01_nach_start
+start \My Flash Disk\Apps\Navit\navit.exe
+warte 50000
+bild t02_navit
+speicher
+fenster
+tipp 450 30
+warte 4000
+bild t03_menue
+tipp 100 110
+warte 5000
+bild t04_suche
+tipp 106 151
+warte 1500
+tipp 149 151
+warte 1500
+tipp 149 186
+warte 6000
+bild t05_eingabe_erf
+tipp 240 96
+warte 6000
+bild t06_nach_auswahl
+tipp 28 24
+warte 5000
+bild t07_zurueck_karte
+tipp 450 145
+warte 3000
+tipp 450 145
+warte 4000
+bild t08_zoom
+speicher
+start \My Flash Disk\citigo\start\citigo_start.exe
+warte 8000
+bild t09_citigo_start
+fenster
+ps
+reg HKLM Software\nFore

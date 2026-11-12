@@ -4,6 +4,11 @@
 # Groesse: max. 64 KB, dann einmal nach .alt rotiert -> hoechstens ~128 KB.
 ErrorLevel("off")
 
+# Fernbedienung ueber die Dateifreigabe (Testen am Mac ohne Auto), siehe geraet/fern/citigo_fern.c
+If ( FileExists("\My Flash Disk\citigo\citigo_fern.exe") )
+  Run("\My Flash Disk\citigo\citigo_fern.exe")
+EndIf
+
 Karte = "\Storage Card"
 Ordner = "\Storage Card\citigo-log"
 Datei = "\Storage Card\citigo-log\start.log"

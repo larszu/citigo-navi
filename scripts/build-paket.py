@@ -119,6 +119,20 @@ def patch_config(xml: str) -> str:
     start = xml.index('<osd type="text" label="${navigation.item[1].name}"')
     ende = xml.index('src="zoom_out.png"/>', start) + len('src="zoom_out.png"/>')
     xml = xml[:start] + OSD_BLOCK + xml[ende:]
+    # Layouts direkt einbetten statt xi:include mit Platzhalter: auf dem Gerät fiel Navit auf das Standard-
+    # Layout „Car" zurück (hellorange Fläche), obwohl Linux dieselben Dateien lädt. Einbetten umgeht Glob
+    # und Include-Pfad unter Windows CE vollständig.
+    eingebettet = []
+    for name in ("navit_layout_citigo_tag.xml", "navit_layout_citigo_nacht.xml"):
+        t = (APP / name).read_text(encoding="utf-8")
+        t = re.sub(r"<\?xml[^>]*\?>", "", t)
+        t = re.sub(r"<!DOCTYPE[^>]*>", "", t).strip()
+        eingebettet.append(t)
+    inc_user = '<xi:include href="$NAVIT_USER_DATADIR/navit_layout_*.xml"/>'
+    inc_share = '<xi:include href="$NAVIT_SHAREDIR/navit_layout_*.xml"/>'
+    if inc_user not in xml or inc_share not in xml:
+        sys.exit("Layout-Includes nicht gefunden")
+    xml = xml.replace(inc_user, "", 1).replace(inc_share, "\n".join(eingebettet), 1)
     # Eigenes schlankes Layout (scripts/layout-citigo.py), Tag/Nacht nach Sonnenstand + im Tunnel
     xml = re.sub(r'default_layout="[^"]*"', 'default_layout="Citigo Tag" tunnel_nightlayout="1"', xml, count=1)
     # Leistung auf dem alten Cartesio:
@@ -199,9 +213,9 @@ def main() -> int:
 
     import subprocess
     subprocess.run([sys.executable, "-I", str(ROOT / "scripts" / "layout-citigo.py"), str(APP)], check=True)
-    # Nur Citigo-Layouts + Navit-Standard als Rückfall: weniger XML beim Start
+    # Keine Standard-Layouts: ein stiller Rückfall auf „Car" verdeckte den eigentlichen Fehler
     for f in APP.glob("navit_layout_*.xml"):
-        if f.name not in ("navit_layout_citigo_tag.xml", "navit_layout_citigo_nacht.xml", "navit_layout_car.xml"):
+        if f.name not in ("navit_layout_citigo_tag.xml", "navit_layout_citigo_nacht.xml"):
             f.unlink()
     # Eigene navit.exe (Patches aus patches/, gebaut mit scripts/build_wince.sh im Navit-Quellbaum)
     eigen = ROOT / "src" / "wince" / "output" / "navit.exe"

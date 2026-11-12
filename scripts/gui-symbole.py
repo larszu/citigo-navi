@@ -64,6 +64,7 @@ SYMBOLE = {
     "gui_arrow_up": (DUNKEL, '<path d="M6.5 14L12 8.5l5.5 5.5"/>'),
     "gui_arrow_down": (DUNKEL, '<path d="M6.5 10l5.5 5.5 5.5-5.5"/>'),
     # Auswahl: blauer Kreis mit Haken bzw. leerer Ring
+    "gui_citigo_los": (BLAU, '<path d="M12 4l6.5 15.5L12 16l-6.5 3.5z" fill="#fff"/>'),
     "gui_active": (BLAU, '<path d="M7 12.5l3.2 3.2L17 9"/>'),
 }
 
@@ -112,12 +113,17 @@ KARTE = {
 }
 
 
-def knopf_svg(inhalt, farbe=FLAECHE, b=44, h=44, extra=""):
-    r = h / 2 - 2
+GROESSE_KNOPF = 56   # Kartenknöpfe: gut mit dem Finger zu treffen
+
+
+def knopf_svg(inhalt, farbe=FLAECHE, b=GROESSE_KNOPF, h=GROESSE_KNOPF, extra=""):
+    # kein Schatten: das Navi kennt keine Halbtransparenz in Knöpfen (Schlüsselfarbe)
+    r = h / 2 - 1
+    sk = h / 44 * 1.0
+    versatz = (h - 24 * sk) / 2
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{b}" height="{h}" viewBox="0 0 {b} {h}">'
-            f'<rect x="2" y="3" width="{b-4}" height="{h-4}" rx="{r}" fill="#000" opacity="0.28"/>'
-            f'<rect x="2" y="2" width="{b-4}" height="{h-4}" rx="{r}" fill="{farbe}"/>'
-            f'<g transform="translate(10 10)" fill="none" stroke="#fff" stroke-width="2.2" '
+            f'<rect x="1" y="1" width="{b-2}" height="{h-2}" rx="{r}" fill="{farbe}"/>'
+            f'<g transform="translate({versatz:.2f} {versatz:.2f}) scale({sk:.3f})" fill="none" stroke="#fff" stroke-width="2.2" '
             f'stroke-linecap="round" stroke-linejoin="round">{inhalt}</g>{extra}</svg>')
 
 
@@ -128,7 +134,7 @@ def knoepfe():
         subprocess.run(["rsvg-convert", "-o", str(KNOEPFE / f"{name}.png"), str(KNOEPFE / f"{name}.svg")], check=True)
     # Suchleiste „Wohin?“: Pille mit Lupe, Text in Roboto Medium (fest eingebrannt, unabhängig von Gerätefonts)
     from PIL import Image, ImageDraw, ImageFont
-    b, h, f = 360, 44, 4
+    b, h, f = 332, 48, 4
     lupe = SYMBOLE["gui_search"][1].replace('stroke="#fff"', '')
     svg = knopf_svg(f'<g stroke="{TEXT_LEISE}">{lupe}</g>', FLAECHE, b, h)
     (KNOEPFE / "citigo_wohin.svg").write_text(svg)
@@ -137,7 +143,7 @@ def knoepfe():
     bild = Image.open(roh).convert("RGBA")
     zeichnen = ImageDraw.Draw(bild)
     schrift = ImageFont.truetype(str(SCHRIFT), 18 * f)
-    zeichnen.text((46 * f, h * f // 2), "Wohin?", font=schrift, fill=TEXT_LEISE, anchor="lm")
+    zeichnen.text((int(24 * h / 44 + 22) * f, h * f // 2), "Wohin?", font=schrift, fill=TEXT_LEISE, anchor="lm")
     bild.resize((b, h), Image.LANCZOS).save(roh)
     print(f"{len(KARTE) + 1} Kartenknöpfe in {KNOEPFE}")
 

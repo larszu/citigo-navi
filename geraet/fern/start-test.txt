@@ -1,0 +1,51 @@
+# Beim Hochfahren: Citigo Start einmal öffnen (Absturz Home-Knopf), danach passiv beobachten. Tippt nie.
+warte 40000
+speicher
+ps
+start \My Flash Disk\citigo\start\citigo_start.exe
+warte 4000
+bild h01
+ps
+fenster
+warte 8000
+bild h02
+ps
+fenster
+vorne VwUserShell
+warte 60000
+bild p01
+speicher
+warte 60000
+bild p02
+speicher
+warte 60000
+bild p03
+speicher
+warte 60000
+bild p04
+speicher
+warte 60000
+bild p05
+speicher
+ps
+fenster
+warte 60000
+bild p06
+speicher
+warte 60000
+bild p07
+speicher
+warte 60000
+bild p08
+speicher
+warte 60000
+bild p09
+speicher
+warte 60000
+bild p10
+speicher
+ps
+fenster
+laufwerke
+abbild 96
+laufwerke

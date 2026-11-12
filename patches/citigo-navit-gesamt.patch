@@ -3038,3 +3038,270 @@
  
      hFont = CreateFontIndirect (&lf) ;
  
+@@ -432,8 +452,15 @@
+                     }
+ 
+ #else
+-                    const COLORREF transparent_color = RGB(overlay->transparent_color.r >> 8,overlay->transparent_color.g >> 8,
+-                                                           overlay->transparent_color.b >> 8);
++                    /* citigo-navi: Pixel liegen im DIB als 0x00RRGGBB, RGB() liefert 0x00BBGGRR - deshalb wurde der
++                       Schlüssel nie erkannt und Knöpfe zeigten ein blaues Quadrat. Zusätzlich gelten Kantenpixel, die
++                       überwiegend aus dem Schlüsselblau gemischt sind, als durchsichtig (keine blauen Säume). */
++                    const COLORREF transparent_color = ((overlay->transparent_color.r >> 8) << 16) |
++                                                       ((overlay->transparent_color.g >> 8) << 8) |
++                                                       (overlay->transparent_color.b >> 8);
++                    const int schluessel_blau = (overlay->transparent_color.b >> 8) > 0xc0 &&
++                                                (overlay->transparent_color.r >> 8) < 0x40 &&
++                                                (overlay->transparent_color.g >> 8) < 0x40;
+ 
+                     BitBlt( overlay->hPrebuildDC, 0, 0, overlay->width, overlay->height, overlay->hMemDC, 0, 0, SRCCOPY);
+ 
+@@ -447,7 +474,10 @@
+                         for ( x = 0; x < w; x++ ) {
+                             srcPixel = y*overlay->width+x;
+                             destPixel = ((overlay->p.y + y) * gra_priv->width) + (overlay->p.x + x);
+-                            if ( overlay->pPixelData[srcPixel] == transparent_color ) {
++                            DWORD px = overlay->pPixelData[srcPixel];
++                            int pb = px & 0xff, pg = (px >> 8) & 0xff, pr = (px >> 16) & 0xff;
++                            if ( (px & 0xffffff) == transparent_color ||
++                                    (schluessel_blau && pb - (pr > pg ? pr : pg) > 60) ) {
+                                 destPixel = ((overlay->p.y + y) * gra_priv->width) + (overlay->p.x + x);
+ 
+                                 gra_priv->pPixelData[destPixel] = RGB ( ((65535 - overlay->transparent_color.a) * GetRValue(
+--- a/navit/gui/internal/gui_internal_search.c
++++ b/navit/gui/internal/gui_internal_search.c
+@@ -288,7 +288,95 @@
+         g_free(folded_query);
+     }
+     return match_quality;
++}
++
++/* ---- citigo-navi: Ziel bestätigen und losfahren ------------------------------------------ */
++static struct pcoord citigo_c_ort, citigo_c_strasse;
++static char citigo_n_ort[128], citigo_n_strasse[128];
++static int citigo_ort_gueltig, citigo_strasse_gueltig;
++
++static void citigo_merken(struct pcoord *ziel, char *name_ziel, int *gueltig, struct widget *w) {
++    if (!w || (!w->c.x && !w->c.y))
++        return;
++    *ziel = w->c;
++    g_strlcpy(name_ziel, w->name ? w->name : (w->text ? w->text : ""), 128);
++    *gueltig = 1;
++}
++
++static void citigo_navigieren(struct gui_priv *this, struct pcoord *c, char *name) {
++    navit_set_destination(this->nav, c, name, 1);
++    gui_internal_prune_menu(this, NULL);
++}
++
++static void citigo_ziel_nav(struct gui_priv *this, struct widget *wm, void *data) {
++    citigo_navigieren(this, &wm->c, wm->name);
++}
++
++static void citigo_ziel_strasse(struct gui_priv *this, struct widget *wm, void *data) {
++    citigo_merken(&citigo_c_ort, citigo_n_ort, &citigo_ort_gueltig, wm);
++    citigo_strasse_gueltig = 0;
++    gui_internal_search_street_in_town(this, wm, NULL);
++}
++
++static void citigo_ziel_hausnummer(struct gui_priv *this, struct widget *wm, void *data) {
++    citigo_merken(&citigo_c_strasse, citigo_n_strasse, &citigo_strasse_gueltig, wm);
++    gui_internal_search_house_number_in_street(this, wm, NULL);
++}
++
++static struct widget *citigo_knopf(struct gui_priv *this, struct widget *box, char *text, char *bild,
++                                   void (*func)(struct gui_priv *, struct widget *, void *), struct widget *von) {
++    struct widget *k = gui_internal_button_new_with_callback(this, text, image_new_l(this, bild),
++                       gravity_left_center | orientation_horizontal | flags_fill, func, NULL);
++    k->c = von->c;
++    k->selection_id = von->selection_id;
++    k->name = g_strdup(von->name ? von->name : (von->text ? von->text : ""));
++    gui_internal_widget_append(box, k);
++    return k;
++}
++
++/* Tipp auf einen Treffer: einfache Zielseite statt der langen Positionsliste */
++static void citigo_ziel_seite(struct gui_priv *this, struct widget *wm, void *data) {
++    long art = (long)(data ? data : wm->data);
++    struct widget *wb, *w;
++    wb = gui_internal_menu(this, wm->name ? wm->name : "Ziel");
++    w = gui_internal_box_new(this, gravity_top_center | orientation_vertical | flags_expand | flags_fill);
++    gui_internal_widget_append(wb, w);
++    w->spy = this->spacing * 3;
++    citigo_knopf(this, w, "Navigation starten", "gui_citigo_los", citigo_ziel_nav, wm);
++    if (art == 3)
++        citigo_knopf(this, w, "Straße wählen", "gui_select_street", citigo_ziel_strasse, wm);
++    else if (art == 5)
++        citigo_knopf(this, w, "Hausnummer wählen", "gui_select_house_number", citigo_ziel_hausnummer, wm);
++    gui_internal_menu_render(this);
++}
++
++/* „Los"-Knopf neben dem Eingabefeld: bester Treffer, sonst die zuvor gewählte Straße bzw. der Ort */
++static void citigo_los(struct gui_priv *this, struct widget *wm, void *data) {
++    struct widget *liste = gui_internal_menu_data(this)->search_list;
++    GList *l;
++    if (liste) {
++        for (l = liste->children; l; l = g_list_next(l)) {
++            struct widget *zeile = l->data;
++            GList *k;
++            for (k = zeile->children; k; k = g_list_next(k)) {
++                struct widget *e = k->data;
++                if ((e->c.x || e->c.y) && (e->name || e->text)) {
++                    citigo_navigieren(this, &e->c, e->name ? e->name : e->text);
++                    return;
++                }
++            }
++        }
++    }
++    if (wm->datai == 6 && citigo_strasse_gueltig) {
++        citigo_navigieren(this, &citigo_c_strasse, citigo_n_strasse);
++        return;
++    }
++    if ((wm->datai == 5 || wm->datai == 6) && citigo_ort_gueltig) {
++        citigo_navigieren(this, &citigo_c_ort, citigo_n_ort);
++        return;
++    }
+ }
++/* ---------------------------------------------------------------------------------------- */
+ 
+ static struct widget* gui_internal_create_resultlist_entry(struct gui_priv *this, struct search_list_result *res,
+         char *result_main_label,
+@@ -303,7 +391,7 @@
+         gui_internal_widget_append(resultlist_entry, entry_sublabel);
+         gui_internal_widget_append(entry_sublabel, gui_internal_label_new(this, result_main_label));
+         gui_internal_widget_append(entry_sublabel, gui_internal_label_font_new(this, result_sublabel, 1));
+-        resultlist_entry->func=gui_internal_cmd_position;
++        resultlist_entry->func=((long)param >= 3 && (long)param != 4) ? citigo_ziel_seite : gui_internal_cmd_position;
+         resultlist_entry->data=param;
+         resultlist_entry->state |= STATE_SENSITIVE;
+         resultlist_entry->speech=g_strdup(result_main_label);
+@@ -311,7 +399,7 @@
+         resultlist_entry=gui_internal_button_new_with_callback(this, result_main_label,
+                          image_new_xs(this, res->country->flag),
+                          gravity_left_center|orientation_horizontal|flags_fill,
+-                         gui_internal_cmd_position, param);
++                         ((long)param >= 3 && (long)param != 4) ? citigo_ziel_seite : gui_internal_cmd_position, param);
+     }
+     resultlist_entry->name=widget_name;
+     if (res->c)
+@@ -538,20 +626,26 @@
+             wb->func = gui_internal_search_country;
+         else
+             wb->func = gui_internal_back;
+-        wnext=gui_internal_image_new(this, image_new_xs(this, "gui_select_street"));
+-        wnext->func=gui_internal_search_street;
++        wnext=gui_internal_image_new(this, image_new_s(this, "gui_citigo_los"));
++        wnext->func=citigo_los;
++        wnext->datai=3;
++        citigo_ort_gueltig = citigo_strasse_gueltig = 0;
+         g_free(country);
+     } else if (!strcmp(type,"Street")) {
+         gui_internal_widget_append(we, wb=gui_internal_image_new(this, image_new_xs(this, "gui_select_town")));
+         wb->state |= STATE_SENSITIVE;
+         wb->func = gui_internal_back;
+-        wnext=gui_internal_image_new(this, image_new_xs(this, "gui_select_house_number"));
+-        wnext->func=gui_internal_search_house_number;
++        wnext=gui_internal_image_new(this, image_new_s(this, "gui_citigo_los"));
++        wnext->func=citigo_los;
++        wnext->datai=5;
+     } else if (!strcmp(type,"House number")) {
+         gui_internal_widget_append(we, wb=gui_internal_image_new(this, image_new_xs(this, "gui_select_street")));
+         wb->state |= STATE_SENSITIVE;
+         wb->func = gui_internal_back;
+         keyboard_mode = VKBD_NUMERIC | VKBD_FLAG_2;
++        wnext=gui_internal_image_new(this, image_new_s(this, "gui_citigo_los"));
++        wnext->func=citigo_los;
++        wnext->datai=6;
+     }
+     gui_internal_widget_append(we, wk=gui_internal_label_new(this, NULL));
+     if (wnext) {
+--- a/navit/main.c
++++ b/navit/main.c
+@@ -350,6 +350,9 @@
+ 
+     cbl = callback_list_new();
+ #ifdef HAVE_API_WIN32_BASE
++#ifdef HAVE_API_WIN32_CE
++    setenv("LANG", "de_DE", 0);   /* citigo-navi: Gerät meldet kein Deutsch -> Texte und Land (Suche) deutsch */
++#endif
+     win_set_nls();
+ #endif
+ #ifndef HAVE_API_ANDROID
+--- a/navit/support/espeak/espeak.c
++++ b/navit/support/espeak/espeak.c
+@@ -102,9 +102,29 @@
+ char wavefile[200];
+ 
+ 
++#if defined(_WIN32_WCE) || defined(UNDER_CE) || defined(WINCE)
++#include <windows.h>
++#endif
+ int GetFileLength(const char *filename)
+ {//====================================
+ 	struct stat statbuf;
++#if defined(_WIN32_WCE) || defined(UNDER_CE) || defined(WINCE)
++	/* citigo-navi: stat() der WinCE-Laufzeit scheitert hier - Länge über die Windows-API */
++	{
++		wchar_t w[MAX_PATH];
++		WIN32_FILE_ATTRIBUTE_DATA a;
++		int i;
++		MultiByteToWideChar(CP_ACP, 0, filename, -1, w, MAX_PATH);
++		for (i = 0; w[i]; i++)
++			if (w[i] == L'/')
++				w[i] = L'\\';
++		if (!GetFileAttributesExW(w, GetFileExInfoStandard, &a))
++			return(0);
++		if (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
++			return(-2);
++		return((int)a.nFileSizeLow);
++	}
++#endif
+ 
+ 	if(stat(filename,&statbuf) != 0)
+ 		return(0);
+--- a/navit/support/espeak/speak.c
++++ b/navit/support/espeak/speak.c
+@@ -127,9 +127,29 @@
+ 
+ 
+ 
++#if defined(_WIN32_WCE) || defined(UNDER_CE) || defined(WINCE)
++#include <windows.h>
++#endif
+ int GetFileLength(const char *filename)
+ {//====================================
+ 	struct stat statbuf;
++#if defined(_WIN32_WCE) || defined(UNDER_CE) || defined(WINCE)
++	/* citigo-navi: stat() der WinCE-Laufzeit scheitert hier - Länge über die Windows-API */
++	{
++		wchar_t w[MAX_PATH];
++		WIN32_FILE_ATTRIBUTE_DATA a;
++		int i;
++		MultiByteToWideChar(CP_ACP, 0, filename, -1, w, MAX_PATH);
++		for (i = 0; w[i]; i++)
++			if (w[i] == L'/')
++				w[i] = L'\\';
++		if (!GetFileAttributesExW(w, GetFileExInfoStandard, &a))
++			return(0);
++		if (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
++			return(-2);
++		return((int)a.nFileSizeLow);
++	}
++#endif
+ 
+ 	if(stat(filename,&statbuf) != 0)
+ 		return(0);
+--- a/navit/support/espeak/speech.h
++++ b/navit/support/espeak/speech.h
+@@ -38,7 +38,11 @@
+ 
+ 
+ #define PLATFORM_POSIX
++#if defined(_WIN32_WCE) || defined(UNDER_CE) || defined(WINCE)
++#define PATHSEP  '\\'   /* citigo-navi: Windows-CE-Pfade */
++#else
+ #define PATHSEP  '/'
++#endif
+ // USE_PORTAUDIO or USE_PULSEAUDIO are now defined in the makefile
+ //#define USE_PORTAUDIO
+ //#define USE_PULSEAUDIO

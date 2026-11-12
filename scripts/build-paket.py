@@ -32,27 +32,27 @@ LOCALES_KEEP = {"de", "en_GB"}
 NAV = 'navigation.nav_status&gt;=3'
 FREI = 'navigation.nav_status&lt;3'
 # Fahrzeug-Look: fast schwarze Leisten (heben sich von Tag- und Nachtkarte ab), helle Schrift, Akzentgrün
+ZOOM_Y1, ZOOM_Y2 = 82, 148   # 56-px-Knöpfe mit Abstand; frei von Abbiegebanner (0-64) und Leiste unten
 GRUEN, LEISTE, TEXT_LEISE, TEXT = "#2f7d1f", "#12171d", "#9aa5b1", "#ffffff"
 OSD_BLOCK = f"""<!-- citigo-navi: eigene Bedienelemente -->
 \t\t<!-- ohne Route -->
-\t\t<osd type="button" src="citigo_home" command="citigo_home()" x="8" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
-\t\t<osd type="button" src="citigo_wohin" command="gui.menu(1,&quot;#Wohin&quot;)" x="60" y="8" w="360" h="44" use_overlay="true" enable_expression="{FREI}"/>
-\t\t<osd type="button" src="citigo_menu" command="gui.menu(1)" x="-52" y="8" w="44" h="44" use_overlay="true" enable_expression="{FREI}"/>
+\t\t<osd type="button" src="citigo_home" command="citigo_home()" x="8" y="8" w="56" h="56" use_overlay="true" enable_expression="{FREI}"/>
+\t\t<osd type="button" src="citigo_wohin" command="gui.menu(1,&quot;#Wohin&quot;)" x="74" y="12" w="332" h="48" use_overlay="true" enable_expression="{FREI}"/>
+\t\t<osd type="button" src="citigo_menu" command="gui.menu(1)" x="-64" y="8" w="56" h="56" use_overlay="true" enable_expression="{FREI}"/>
 \t\t<osd type="text" label="${{tracking.item.street_name}} ${{tracking.item.street_name_systematic}}" x="0" y="-32" w="100%" h="32" font_size="260" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="vehicle.position_valid &amp;&amp; {FREI}"/>
 \t\t<!-- mit Route: Abbiegebanner -->
 \t\t<osd type="navigation_next_turn" x="0" y="0" w="68" h="64" icon_w="52" icon_h="52" icon_src="%s_wh" background_color="{GRUEN}" enable_expression="{NAV}"/>
 \t\t<osd type="text" label="${{navigation.item[1].length[named]}}" x="68" y="0" w="412" h="30" font_size="340" align="5" background_color="{GRUEN}" text_color="{TEXT}" enable_expression="{NAV}"/>
 \t\t<osd type="text" label="${{navigation.item[1].name}}" x="68" y="30" w="412" h="34" font_size="280" align="5" background_color="{GRUEN}" text_color="{TEXT}" enable_expression="{NAV}"/>
-\t\t<osd type="text" label="${{navigation.item.destination_time[arrival]}}   ${{navigation.item.destination_length[named]}}" x="0" y="-36" w="436" h="36" font_size="280" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="{NAV}"/>
-\t\t<osd type="button" src="citigo_stop" command="gui.abort_navigation()" x="-44" y="-40" w="44" h="44" use_overlay="true" enable_expression="{NAV}"/>
-\t\t<osd type="toggle_announcer" icon_src="citigo_%s" x="-52" y="72" w="44" h="44" enable_expression="{NAV}"/>
+\t\t<osd type="text" label="${{navigation.item.destination_time[arrival]}}   ${{navigation.item.destination_length[named]}}" x="0" y="-36" w="408" h="36" font_size="280" background_color="{LEISTE}" text_color="{TEXT}" enable_expression="{NAV}"/>
+\t\t<osd type="button" src="citigo_stop" command="gui.abort_navigation()" x="-64" y="-62" w="56" h="56" use_overlay="true" enable_expression="{NAV}"/>
 \t\t<!-- Verkehrshinweis mit „Ignorieren" (Standard: Route wird angepasst, wie bei gängigen Karten-Apps) -->
-\t\t<osd type="text" label=" ${{navit.citigo_hinweis}}" x="0" y="64" w="330" h="40" font_size="220" align="4" background_color="#a50e0e" text_color="{TEXT}" enable_expression="navit.citigo_hinweis"/>
-\t\t<osd type="text" label="Ignorieren" command="citigo_tmc_ignorieren()" x="330" y="64" w="92" h="40" font_size="220" background_color="#5f6368" text_color="{TEXT}" enable_expression="navit.citigo_hinweis"/>
+\t\t<osd type="text" label=" ${{navit.citigo_hinweis}}" x="0" y="64" w="300" h="44" font_size="220" align="4" background_color="#a50e0e" text_color="{TEXT}" enable_expression="navit.citigo_hinweis"/>
+\t\t<osd type="text" label="Ignorieren" command="citigo_tmc_ignorieren()" x="300" y="64" w="110" h="44" font_size="220" background_color="#5f6368" text_color="{TEXT}" enable_expression="navit.citigo_hinweis"/>
 \t\t<!-- immer: Zoom rechts, Zurückzentrieren wenn verschoben -->
-\t\t<osd type="button" src="citigo_zoom_in" command="zoom_in()" x="-52" y="122" w="44" h="44" use_overlay="true"/>
-\t\t<osd type="button" src="citigo_zoom_out" command="zoom_out()" x="-52" y="170" w="44" h="44" use_overlay="true"/>
-\t\t<osd type="button" src="citigo_follow" command="follow=0;set_center_cursor()" x="8" y="-84" w="44" h="44" enable_expression="follow&gt;1" use_overlay="true"/>
+\t\t<osd type="button" src="citigo_zoom_in" command="zoom_in()" x="-64" y="{ZOOM_Y1}" w="56" h="56" use_overlay="true"/>
+\t\t<osd type="button" src="citigo_zoom_out" command="zoom_out()" x="-64" y="{ZOOM_Y2}" w="56" h="56" use_overlay="true"/>
+\t\t<osd type="button" src="citigo_follow" command="follow=0;set_center_cursor()" x="8" y="-100" w="56" h="56" enable_expression="follow&gt;1" use_overlay="true"/>
 \t\t<osd type="cmd_interface" update_period="2" command="pitch=autozoom_active==0?pitch:(follow&gt;1?0:20);orientation=autozoom_active==0?orientation:(follow&gt;1?0:-1)" x="-1" y="-1" w="1" h="1"/>"""
 
 
@@ -72,7 +72,8 @@ def patch_config(xml: str) -> str:
                       '<!-- Vorlage entfernt -->')
     # Sprachausgabe: eingebautes eSpeak, Deutsch
     xml = re.sub(r'<speech type="cmdline"[^>]*/>',
-                 '<speech type="espeak" language="de" cps="15"/>', xml, count=1)
+                 lambda _: '<speech type="espeak" language="de" cps="15" '
+                           'path="\\My Flash Disk\\Apps\\Navit\\espeak-data"/>', xml, count=1)
     # GPS-Mitschnitt AN (Lars, 11.11.2026: Bewegungsprofile erlaubt). Nur SD-Karte; navit.exe kürzt auf 200 MB.
     xml = xml.replace(
         '<log enabled="no" type="gpx" attr_types="position_time_iso8601,position_direction,position_speed,profilename,position_radius" data="track_%Y%m%d-%%i.gpx" flush_size="1000" flush_time="30"/>',
@@ -181,8 +182,9 @@ def patch_config(xml: str) -> str:
     # Beenden nur noch unter Einstellungen
     xml = xml.replace("<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>",
                       "<img src='gui_rules' onclick='setting_rules()'><text>Rules</text></img>"
+                      "<img src='gui_sound' onclick='navit.announcer_toggle()'><text>Ansage an/aus</text></img>"
                       "<img src='gui_quit' onclick='quit()'><text>Navit beenden</text></img>", 1)
-    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'citigo_wohin', 'Ziel suchen', 'Navit beenden', 'navit.citigo_hinweis', 'route_depth="4:5%,8:5000,18:1000"'):
+    for nadel in ('drag_bitmap="1"', 'update_period="2"', 'Wohin?', 'street_1_city" speed="25"', "<a name='Wohin'>", 'on_map_click', '<log enabled="yes" type="gpx"', 'type="citigo_tmc"', 'message_maxage="20"', 'citigo_tmc_ignorieren()', 'citigo_home()', 'citigo_wohin', 'Ansage an/aus', 'Ziel suchen', 'Navit beenden', 'navit.citigo_hinweis', 'route_depth="4:5%,8:5000,18:1000"'):
         if nadel not in xml:
             sys.exit(f"Leistungsanpassung nicht gefunden: {nadel}")
     return xml

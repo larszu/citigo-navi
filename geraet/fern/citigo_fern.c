@@ -22,6 +22,9 @@
  *   reg <HKLM|HKCU> <pfad>      Registry-Zweig lesen (2 Ebenen)
  *   dir <pfad>                  Verzeichnis auflisten
  *   speicher                    freier Speicher
+ *   laufwerke                   Datenträger DSK1:..DSK9: mit Größe (nur lesen)
+ *   abbild <MB>                 von jedem Datenträger bis 8 GB die ersten <MB> roh nach abbild_DSKn.bin
+ *                               (nur lesen, niedrige Priorität)
  * Schreibt nur in den Kanal-Ordner. Ändert keine Registry.
  */
 #include <windows.h>
@@ -284,6 +287,107 @@ static void verzeichnis(const wchar_t *weg) {
     FindClose(h);
 }
 
+/* Rohzugriff auf Datenträger (nur lesen) - Strukturen aus diskio.h (CE) */
+typedef struct { DWORD gesamt, bps, zyl, koepfe, sekt, flags; } DISKINFO_C;
+typedef struct { unsigned char *buf; DWORD len; } SGBUF_C;
+typedef struct { DWORD start, anzahl, num_sg, status; void *cb; SGBUF_C sg[1]; } SGREQ_C;
+#define IOCTL_DISK_GETINFO_C 0x00071C00
+#define IOCTL_DISK_READ_C 0x00075C08
+#define DISK_IOCTL_GETINFO_C 1
+#define DISK_IOCTL_READ_C 2
+
+static HANDLE datentraeger(int n, DISKINFO_C *di) {
+    wchar_t name[8];
+    DWORD r;
+    HANDLE h;
+    _snwprintf(name, 8, L"DSK%d:", n);
+    h = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return h;
+    memset(di, 0, sizeof(*di));
+    if (!DeviceIoControl(h, IOCTL_DISK_GETINFO_C, NULL, 0, di, sizeof(*di), &r, NULL) &&
+        !DeviceIoControl(h, DISK_IOCTL_GETINFO_C, di, sizeof(*di), NULL, 0, &r, NULL) &&
+        !DeviceIoControl(h, DISK_IOCTL_GETINFO_C, di, sizeof(*di), di, sizeof(*di), &r, NULL))
+        fprintf(aus, "DSK%d: GETINFO Fehler %lu\n", n, (unsigned long)GetLastError());
+    return h;
+}
+
+static int lesen_roh(HANDLE h, DWORD start, DWORD anzahl, unsigned char *buf, DWORD bps) {
+    SGREQ_C rq;
+    DWORD r;
+    memset(&rq, 0, sizeof(rq));
+    rq.start = start;
+    rq.anzahl = anzahl;
+    rq.num_sg = 1;
+    rq.sg[0].buf = buf;
+    rq.sg[0].len = anzahl * bps;
+    if (DeviceIoControl(h, IOCTL_DISK_READ_C, &rq, sizeof(rq), NULL, 0, &r, NULL) && rq.status == 0)
+        return 1;
+    rq.status = 0;
+    return DeviceIoControl(h, DISK_IOCTL_READ_C, &rq, sizeof(rq), NULL, 0, &r, NULL) && rq.status == 0;
+}
+
+static void laufwerke(void) {
+    int n;
+    for (n = 1; n <= 9; n++) {
+        DISKINFO_C di;
+        HANDLE h = datentraeger(n, &di);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        fprintf(aus, "DSK%d: sektoren=%lu bytes/sektor=%lu => %lu MB flags=%lx\n", n, (unsigned long)di.gesamt,
+                (unsigned long)di.bps, (unsigned long)((unsigned long long)di.gesamt * di.bps / 1048576),
+                (unsigned long)di.flags);
+        CloseHandle(h);
+    }
+}
+
+static void abbild(int mb) {
+    static unsigned char buf[64 * 4096];
+    int n;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE);
+    for (n = 1; n <= 9; n++) {
+        DISKINFO_C di;
+        HANDLE h = datentraeger(n, &di);
+        DWORD s, bis, schritt, fehler = 0, gelesen = 0;
+        wchar_t datei[32];
+        FILE *f;
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        if (!di.bps || di.bps > 4096 || (unsigned long long)di.gesamt * di.bps > 8ull * 1024 * 1048576) {
+            fprintf(aus, "DSK%d: übersprungen\n", n);
+            CloseHandle(h);
+            continue;
+        }
+        bis = (DWORD)((unsigned long long)mb * 1048576 / di.bps);
+        if (bis > di.gesamt)
+            bis = di.gesamt;
+        schritt = sizeof(buf) / di.bps;
+        _snwprintf(datei, 32, L"abbild_DSK%d.bin", n);
+        f = oeffne(datei, L"wb");
+        if (!f) {
+            CloseHandle(h);
+            continue;
+        }
+        for (s = 0; s < bis; s += schritt) {
+            DWORD k = bis - s < schritt ? bis - s : schritt;
+            if (lesen_roh(h, s, k, buf, di.bps))
+                gelesen += k;
+            else {
+                memset(buf, 0, k * di.bps);   /* unlesbar: Nullen, damit Versätze stimmen */
+                fehler++;
+            }
+            fwrite(buf, di.bps, k, f);
+            Sleep(2);
+        }
+        fclose(f);
+        CloseHandle(h);
+        fprintf(aus, "DSK%d: %lu von %lu Sektoren gelesen, %lu Fehlblöcke\n", n, (unsigned long)gelesen,
+                (unsigned long)bis, (unsigned long)fehler);
+        fflush(aus);
+    }
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+}
+
 static void ausfuehren(char *zeile) {
     char befehl[32] = "", rest[400] = "";
     wchar_t wr[400];
@@ -359,15 +463,27 @@ static void ausfuehren(char *zeile) {
         GlobalMemoryStatus(&m);
         fprintf(aus, "frei=%lu KB von %lu KB, last=%lu%%\n", (unsigned long)(m.dwAvailPhys / 1024),
                 (unsigned long)(m.dwTotalPhys / 1024), (unsigned long)m.dwMemoryLoad);
-    } else
+    } else if (!strcmp(befehl, "laufwerke"))
+        laufwerke();
+    else if (!strcmp(befehl, "abbild") && sscanf(rest, "%d", &ms) == 1)
+        abbild(ms);
+    else
         fprintf(aus, "unbekannt\n");
     fflush(aus);
 }
+
+#define BEFEHL_INTERN L"\\My Flash Disk\\citigo\\befehl.txt"
+#define BEFEHL_INTERN_OK L"\\My Flash Disk\\citigo\\befehl.ok"
 
 static int befehle_abarbeiten(void) {
     wchar_t p[MAX_PATH], ok[MAX_PATH];
     char zeile[512];
     FILE *f = oeffne(L"befehl.txt", L"r");
+    int intern = 0;
+    if (!f) {   /* zweite Quelle: interner Speicher (falls die SD-Karte am Mac nicht erreichbar war) */
+        f = _wfopen(BEFEHL_INTERN, L"r");
+        intern = f != NULL;
+    }
     long groesse;
     if (!f)
         return 0;
@@ -396,8 +512,13 @@ static int befehle_abarbeiten(void) {
     fclose(f);
     fprintf(aus, "## fertig tick=%lu\n", (unsigned long)GetTickCount());
     fclose(aus);
-    pfad(p, L"befehl.txt");
-    pfad(ok, L"befehl.ok");
+    if (intern) {
+        wcscpy(p, BEFEHL_INTERN);
+        wcscpy(ok, BEFEHL_INTERN_OK);
+    } else {
+        pfad(p, L"befehl.txt");
+        pfad(ok, L"befehl.ok");
+    }
     DeleteFileW(ok);
     MoveFileW(p, ok);
     return 1;

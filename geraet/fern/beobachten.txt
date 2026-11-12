@@ -56,3 +56,7 @@ fenster
 warte 60000
 reg HKLM Software
 Fore
+laufwerke
+# Systemspeicher nur lesen, niedrige Priorität, nach der Beobachtung
+abbild 96
+laufwerke

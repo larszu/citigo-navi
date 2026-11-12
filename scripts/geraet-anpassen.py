@@ -18,6 +18,14 @@ ROOT = Path(__file__).resolve().parent.parent
 BACKUP = Path.home() / "navigon-backup" / "NAVIGON-183834"
 START = "autorunce.mscr"
 ZEILE = r'Run("\My Flash Disk\MortScript.exe", """\My Flash Disk\citigo\startlog.mscr""")'
+# Werkbank-Modus für genau EINEN Start (Testen ohne Auto): liegt citigo\werkbank.txt vor, wird sie gelöscht,
+# und es starten nur Fernbedienung + Startprotokoll - ohne VW-Oberfläche, die ohne Zündsignal abschaltet.
+WERKBANK = (r'If ( FileExists("\My Flash Disk\citigo\werkbank.txt") )' "\r\n"
+            r'  Delete("\My Flash Disk\citigo\werkbank.txt")' "\r\n"
+            r'  Run("\My Flash Disk\citigo\citigo_fern.exe")' "\r\n"
+            r'  Run("\My Flash Disk\MortScript.exe", """\My Flash Disk\citigo\startlog.mscr""")' "\r\n"
+            r'  Exit' "\r\n"
+            r'EndIf' "\r\n")
 DEVMODE = ["VwUserShell/Settings/UserSettingsDevMode.default", "MediaPlayer/Settings/UserSettingsDevMode.default"]
 
 
@@ -32,7 +40,7 @@ def main():
     start = lesen(ziel / START)
 
     if "--zurueck" in sys.argv:
-        schreiben(ziel / START, start.replace(ZEILE + "\r\n", ""))
+        schreiben(ziel / START, start.replace(WERKBANK, "").replace(ZEILE + "\r\n", ""))
         for rel in DEVMODE:
             shutil.copyfile(BACKUP / rel, ziel / rel)
         shutil.rmtree(ziel / "citigo", ignore_errors=True)
@@ -59,7 +67,12 @@ def main():
             sys.exit("Startskript: ErrorLevel-Zeile nicht gefunden – nichts geändert")
         start = start.replace(anker, anker + ZEILE + "\r\n", 1)
         schreiben(ziel / START, start)
-    print("Startprotokoll eingebunden")
+    start = lesen(ziel / START)
+    if WERKBANK not in start:
+        anker = 'ErrorLevel ( "syntax" )\r\n'
+        start = start.replace(anker, anker + WERKBANK, 1)
+        schreiben(ziel / START, start)
+    print("Startprotokoll eingebunden (+ Werkbank-Modus)")
 
     # Entwicklermodus
     for rel in DEVMODE:

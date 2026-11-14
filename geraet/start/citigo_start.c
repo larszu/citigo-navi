@@ -62,6 +62,22 @@ static const COLORREF C_TEXT = RGB(0xee, 0xf2, 0xf5), C_LEISE = RGB(0x8b, 0x96, 
 
 /* ---------- Grafiken ---------- */
 
+/* Schritt-Protokoll auf der SD-Karte (max. 64 KB), damit Abstürze eingegrenzt werden können */
+static void schritt(const char *was) {
+    FILE *f = _wfopen(L"\\Storage Card\\citigo-log\\citigo_start.txt", L"a");
+    if (!f)
+        return;
+    fseek(f, 0, SEEK_END);
+    if (ftell(f) > 65536) {
+        fclose(f);
+        f = _wfopen(L"\\Storage Card\\citigo-log\\citigo_start.txt", L"w");
+        if (!f)
+            return;
+    }
+    fprintf(f, "%lu %s\n", (unsigned long)GetTickCount(), was);
+    fclose(f);
+}
+
 static int bmp_laden(const wchar_t *name, struct bild *b) {
     wchar_t pfad[MAX_PATH];
     HANDLE f;
@@ -123,7 +139,7 @@ static HFONT schrift(int hoehe, int dick) {
     memset(&lf, 0, sizeof(lf));
     lf.lfHeight = -hoehe;
     lf.lfWeight = dick;
-    lf.lfQuality = 5;   /* CLEARTYPE_QUALITY */
+    lf.lfQuality = 0;   /* DEFAULT: ClearType bei großen Schriften brachte das Gerät zum Neustart (Verdacht) */
     wcscpy(lf.lfFaceName, L"Arial");
     return CreateFontIndirectW(&lf);
 }
@@ -494,7 +510,14 @@ static LRESULT CALLBACK proz(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(h, &ps), m = CreateCompatibleDC(dc);
         HBITMAP puffer = CreateCompatibleBitmap(dc, 480, 272);
         HGDIOBJ alt = SelectObject(m, puffer);
+        static int gemalt;
+        if (gemalt < 3)
+            schritt("zeichnen beginnt");
         zeichne(m);
+        if (gemalt < 3) {
+            schritt("zeichnen fertig");
+            gemalt++;
+        }
         BitBlt(dc, 0, 0, 480, 272, m, 0, 0, SRCCOPY);
         SelectObject(m, alt);
         DeleteObject(puffer);
@@ -523,17 +546,21 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show) {
         nach_vorn(schon);
         return 0;
     }
+    schritt("start");
     bmp_laden(L"bg_start.bmp", &bg_start);
     bmp_laden(L"bg_fahrzeug.bmp", &bg_fahrzeug);
     bmp_laden(L"bg_fahrdaten.bmp", &bg_fahrdaten);
     bmp_laden(L"ring_gross.bmp", &ring_gross);
     bmp_laden(L"ring_eco.bmp", &ring_eco);
+    schritt("bilder geladen");
     ini_lesen();
+    schritt("ini gelesen");
     f_klein = schrift(12, FW_NORMAL);
     f_mittel = schrift(15, FW_SEMIBOLD);
     f_gross = schrift(22, FW_NORMAL);
     f_riesig = schrift(36, FW_LIGHT);
     f_uhr = schrift(110, FW_LIGHT);
+    schritt("schriften erzeugt");
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = proz;
     wc.hInstance = inst;
@@ -541,6 +568,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show) {
     wc.hbrBackground = CreateSolidBrush(C_BG);
     RegisterClassW(&wc);
     fenster = CreateWindowW(KLASSE, L"Citigo Start", WS_VISIBLE | WS_POPUP, 0, 0, 480, 272, NULL, NULL, inst, NULL);
+    schritt(fenster ? "fenster erzeugt" : "fenster FEHLER");
     if (!fenster)
         return 1;
     letzte_eingabe = GetTickCount();

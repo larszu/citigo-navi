@@ -478,12 +478,23 @@ static void ausfuehren(char *zeile) {
 static int befehle_abarbeiten(void) {
     wchar_t p[MAX_PATH], ok[MAX_PATH];
     char zeile[512];
-    FILE *f = oeffne(L"befehl.txt", L"r");
+    wchar_t laeuft[MAX_PATH];
+    FILE *f;
     int intern = 0;
-    if (!f) {   /* zweite Quelle: interner Speicher (falls die SD-Karte am Mac nicht erreichbar war) */
-        f = _wfopen(BEFEHL_INTERN, L"r");
-        intern = f != NULL;
+    /* Befehlsdatei zuerst umbenennen: stürzt etwas ab (bis hin zum Geräteneustart), läuft sie nie ein zweites Mal */
+    pfad(p, L"befehl.txt");
+    pfad(laeuft, L"befehl.laeuft");
+    if (GetFileAttributesW(p) == 0xFFFFFFFF) {
+        wcscpy(p, BEFEHL_INTERN);
+        wcscpy(laeuft, L"\\My Flash Disk\\citigo\\befehl.laeuft");
+        intern = 1;
+        if (GetFileAttributesW(p) == 0xFFFFFFFF)
+            return 0;
     }
+    DeleteFileW(laeuft);
+    if (!MoveFileW(p, laeuft))
+        return 0;
+    f = _wfopen(laeuft, L"r");
     long groesse;
     if (!f)
         return 0;
@@ -512,15 +523,12 @@ static int befehle_abarbeiten(void) {
     fclose(f);
     fprintf(aus, "## fertig tick=%lu\n", (unsigned long)GetTickCount());
     fclose(aus);
-    if (intern) {
-        wcscpy(p, BEFEHL_INTERN);
+    if (intern)
         wcscpy(ok, BEFEHL_INTERN_OK);
-    } else {
-        pfad(p, L"befehl.txt");
+    else
         pfad(ok, L"befehl.ok");
-    }
     DeleteFileW(ok);
-    MoveFileW(p, ok);
+    MoveFileW(laeuft, ok);
     return 1;
 }
 

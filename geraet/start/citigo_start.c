@@ -239,10 +239,16 @@ static int vw_wert(int i, double *aus) {
     unsigned v;
     if (!vw_speicher || w->offset < 0 || w->offset + 2 > (int)vw_groesse)
         return 0;
-    if (w->typ == 1)
+    if (w->typ == 1) {
         v = vw_speicher[w->offset];
-    else
+        if (v == 0xff)          /* VW: 255 = noch kein gültiger Wert */
+            return 0;
+    }
+    else {
         v = vw_speicher[w->offset] | (vw_speicher[w->offset + 1] << 8);
+        if (v == 0xffff)
+            return 0;
+    }
     *aus = (w->typ == 3 ? (double)(short)v : (double)v) * w->faktor + w->versatz;
     return 1;
 }

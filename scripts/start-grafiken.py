@@ -19,6 +19,7 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 STUFEN = 21
+SPALTEN = 3   # Ringstufen im Raster 3 x 7 statt 21 nebeneinander (sehr breite Bitmaps vertrug das Gerät nicht)
 
 
 def png_zu_bmp(png: Path, bmp: Path):
@@ -123,16 +124,18 @@ def ohne_dynamik_fahrdaten():
 
 
 def ring_streifen(r, breite, kasten, cx, cy, hg):
-    """41 Ringstufen nebeneinander, je kasten x kasten Pixel"""
+    """21 Ringstufen im Raster (SPALTEN breit), je kasten x kasten Pixel"""
     teile = []
     for i in range(STUFEN):
         anteil = i / (STUFEN - 1)
         g = m.ring(cx, cy, r, max(anteil, 0.0001), m.AKZENT, breite=breite)
         if i == 0:
             g = g.split("/>")[0] + "/>"     # nur Bahn
-        teile.append(f'<g transform="translate({i*kasten} 0)"><rect width="{kasten}" height="{kasten}" fill="{hg}"/>{g}</g>')
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{kasten*STUFEN}" height="{kasten}" '
-            f'viewBox="0 0 {kasten*STUFEN} {kasten}">' + "".join(teile) + "</svg>")
+        teile.append(f'<g transform="translate({(i % SPALTEN)*kasten} {(i // SPALTEN)*kasten})">'
+                     f'<rect width="{kasten}" height="{kasten}" fill="{hg}"/>{g}</g>')
+    w, h = kasten * SPALTEN, kasten * ((STUFEN + SPALTEN - 1) // SPALTEN)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
+            f'viewBox="0 0 {w} {h}">' + "".join(teile) + "</svg>")
 
 
 LAYOUT = """; Citigo Start - Bildschirmaufteilung (von start-grafiken.py erzeugt)
@@ -159,8 +162,8 @@ def main():
     render(ohne_dynamik_start(), ziel / "bg_start.bmp")
     render(ohne_dynamik_fahrzeug(), ziel / "bg_fahrzeug.bmp")
     render(ohne_dynamik_fahrdaten(), ziel / "bg_fahrdaten.bmp")
-    render(ring_streifen(66, 10, 160, 80, 80, m.KACHEL), ziel / "ring_gross.bmp", 160 * STUFEN, 160)
-    render(ring_streifen(62, 12, 150, 75, 75, m.KACHEL), ziel / "ring_eco.bmp", 150 * STUFEN, 150)
+    render(ring_streifen(66, 10, 160, 80, 80, m.KACHEL), ziel / "ring_gross.bmp", 160 * SPALTEN, 160 * 7)
+    render(ring_streifen(62, 12, 150, 75, 75, m.KACHEL), ziel / "ring_eco.bmp", 150 * SPALTEN, 150 * 7)
     (ziel / "layout.ini").write_text(LAYOUT)
     for f in sorted(ziel.iterdir()):
         print(f.name, f.stat().st_size)

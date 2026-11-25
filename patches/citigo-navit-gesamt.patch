@@ -358,7 +358,7 @@
 -    struct color cbh = {0x9fff, 0x9fff, 0x9fff, 0xffff};
 -    struct color cf = {0xbfff, 0xbfff, 0xbfff, 0xffff};
 +    /* citigo-navi: Fahrzeug-Look - Auswahl in Akzentblau, Rahmen dezent */
-+    struct color cbh = {0x1a1a, 0x7373, 0xe8e8, 0xffff};
++    struct color cbh = {0x3a3a, 0x4545, 0x5252, 0xffff};   /* citigo: dezente Tipp-Markierung */
 +    struct color cf = {0x3a3a, 0x4444, 0x5050, 0xffff};
      struct graphics *gra = this->gra;
      unsigned char *buffer;
@@ -442,7 +442,7 @@
              dbg(lvl_info, "latitude '%2.4f' longitude %2.4f", priv->geo.lat, priv->geo.lng);
  
          } else {
---- a/navit/citigo_lernen.c
+--- /dev/null
 +++ b/navit/citigo_lernen.c
 @@ -0,0 +1,144 @@
 +/* citigo-navi: persönliches Fahrprofil, siehe citigo_lernen.h */
@@ -589,7 +589,7 @@
 +double cl_eta_faktor(const struct cl_eta *e) {
 +    return e->aktiv ? e->faktor : 1.0;
 +}
---- a/navit/citigo_lernen.h
+--- /dev/null
 +++ b/navit/citigo_lernen.h
 @@ -0,0 +1,66 @@
 +/*
@@ -658,7 +658,7 @@
 +double cl_eta_faktor(const struct cl_eta *e);
 +
 +#endif
---- a/navit/citigo_segmente.c
+--- /dev/null
 +++ b/navit/citigo_segmente.c
 @@ -0,0 +1,183 @@
 +/* citigo-navi: Lernen je Straßenabschnitt, siehe citigo_segmente.h */
@@ -844,7 +844,7 @@
 +    }
 +    return anzahl;
 +}
---- a/navit/citigo_segmente.h
+--- /dev/null
 +++ b/navit/citigo_segmente.h
 @@ -0,0 +1,52 @@
 +/*
@@ -899,7 +899,7 @@
 +int cs_rotation(const unsigned long *groessen, const double *zeiten, int n, unsigned long grenze, int *loeschen);
 +
 +#endif
---- a/navit/citigo_eco.c
+--- /dev/null
 +++ b/navit/citigo_eco.c
 @@ -0,0 +1,69 @@
 +/* citigo-navi: Eco-Wert, siehe citigo_eco.h */
@@ -971,7 +971,7 @@
 +    default: return "sehr gleichmäßig gefahren";
 +    }
 +}
---- a/navit/citigo_eco.h
+--- /dev/null
 +++ b/navit/citigo_eco.h
 @@ -0,0 +1,25 @@
 +/*
@@ -999,7 +999,7 @@
 +const char *eco_tipp_text(enum eco_tipp t);
 +
 +#endif
---- a/navit/citigo_navit.c
+--- /dev/null
 +++ b/navit/citigo_navit.c
 @@ -0,0 +1,317 @@
 +/*
@@ -1319,7 +1319,7 @@
 +        return NULL;
 +    return cn_hinweis;
 +}
---- a/navit/citigo_navit.h
+--- /dev/null
 +++ b/navit/citigo_navit.h
 @@ -0,0 +1,16 @@
 +#ifndef CITIGO_NAVIT_H
@@ -1338,7 +1338,7 @@
 +void citigo_navit_hinweis_setzen(const char *text);
 +const char *citigo_navit_hinweis(void);
 +#endif
---- a/navit/citigo_tmc.c
+--- /dev/null
 +++ b/navit/citigo_tmc.c
 @@ -0,0 +1,71 @@
 +/* citigo-navi: RDS-TMC-Dekoder, siehe citigo_tmc.h */
@@ -1412,7 +1412,7 @@
 +    t->meldungen++;
 +    return 1;
 +}
---- a/navit/citigo_tmc.h
+--- /dev/null
 +++ b/navit/citigo_tmc.h
 @@ -0,0 +1,39 @@
 +/*
@@ -1454,7 +1454,7 @@
 +               struct tmc_meldung *m);
 +
 +#endif
---- a/navit/traffic/citigo_tmc/traffic_citigo_tmc.c
+--- /dev/null
 +++ b/navit/traffic/citigo_tmc/traffic_citigo_tmc.c
 @@ -0,0 +1,463 @@
 +/*
@@ -1920,11 +1920,11 @@
 +void plugin_init(void) {
 +    plugin_register_category_traffic("citigo_tmc", traffic_citigo_tmc_new);
 +}
---- a/navit/traffic/citigo_tmc/CMakeLists.txt
+--- /dev/null
 +++ b/navit/traffic/citigo_tmc/CMakeLists.txt
 @@ -0,0 +1 @@
 +module_add_library(traffic_citigo_tmc traffic_citigo_tmc.c ../../citigo_tmc.c)
---- a/navit/traffic/citigo_tmc/citigo_ecl.h
+--- /dev/null
 +++ b/navit/traffic/citigo_tmc/citigo_ecl.h
 @@ -0,0 +1,851 @@
 +/* Erzeugt von scripts/ecl-umwandeln.py aus BASt ECL 4.01 (CC BY 4.0). Nicht von Hand ändern. */
@@ -2780,9 +2780,41 @@
 +};
 --- a/navit/gui/internal/gui_internal_keyboard.c
 +++ b/navit/gui/internal/gui_internal_keyboard.c
-@@ -171,8 +171,8 @@
+@@ -11,6 +11,7 @@
+ #include "gui_internal_priv.h"
+ #include "gui_internal_menu.h"
+ #include "gui_internal_keyboard.h"
++#include "gui_internal_search.h"
+ 
+ /**
+  * @brief Switch keyboard mode to uppercase if it's in lowercase mode and  {@code VKBD_MODE_2} is set.
+@@ -100,7 +101,21 @@
+ 
+ static void gui_internal_keyboard_change(struct gui_priv *this, struct widget *key, void *data);
+ 
++/* citigo: große, blaue Los-Taste in der Tastatur der Zielsuche */
++static struct widget *citigo_los_key(struct gui_priv *this, struct widget *wkbd, int w, int h) {
++    static struct graphics_gc *blau;
++    struct widget *wk;
++    if (!blau) {
++        struct color c = {0x1a1a, 0x7373, 0xe8e8, 0xffff};
++        blau = graphics_gc_new(this->gra);
++        graphics_gc_set_foreground(blau, &c);
++    }
++    wk = gui_internal_keyboard_key_data(this, wkbd, "Los", 0, citigo_los_taste, NULL, NULL, w, h);
++    wk->background = blau;
++    return wk;
++}
+ 
++
+ /**
+  * @struct gui_internal_keyb_mode
+  * @brief Describes a keyboard mode
+@@ -170,9 +185,10 @@
+     struct menu_data *md=gui_internal_menu_data(this);
      int i, max_w=this->root.w, max_h=this->root.h;
      int render=0;
++    int los=0;
      char *space="_";
 -    char *backspace="←";
 -    char *hide="▼";
@@ -2791,7 +2823,7 @@
      char *unhide="▲";
  
      if (wkbdb) {
-@@ -199,6 +199,10 @@
+@@ -199,6 +215,10 @@
      max_w=max_w/8;
      max_h=max_h/8; // Allows 3 results in the list when searching for Towns
      wkbd->p.y=max_h*2;
@@ -2802,7 +2834,7 @@
      if (((mode & VKBD_LAYOUT_MASK) == VKBD_CYRILLIC_UPPER)
              || ((mode & VKBD_LAYOUT_MASK) == VKBD_CYRILLIC_LOWER)
              || ((mode & VKBD_LAYOUT_MASK) == VKBD_GREEK_UPPER)
-@@ -208,47 +212,51 @@
+@@ -208,49 +228,75 @@
          wkbd->cols=9;
      }
  
@@ -2840,10 +2872,14 @@
 +        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
 +        wk->datai = mode | VKBD_FLAG_1024;
 +        KEY("ß");
-+        for (i = 0 ; i < 5 ; i++)   /* breite Leertaste */
++        los = citigo_suche_aktiv(this);
++        for (i = 0 ; i < (los ? 4 : 5) ; i++)   /* breite Leertaste */
 +            gui_internal_keyboard_key(this, wkbd, i == 2 ? space : ""," ",max_w,max_h);
 +        KEY(".");
-+        KEY("/");
++        if (los)
++            citigo_los_key(this, wkbd, max_w, max_h);
++        else
++            KEY("/");
          UMLAUT();
 -        gui_internal_keyboard_key(this, wkbd, backspace,"\b",max_w,max_h);
      }
@@ -2881,16 +2917,37 @@
 +        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
 +        wk->datai = mode | VKBD_FLAG_1024;
 +        KEY("ß");
-+        for (i = 0 ; i < 5 ; i++)   /* breite Leertaste */
++        los = citigo_suche_aktiv(this);
++        for (i = 0 ; i < (los ? 4 : 5) ; i++)   /* breite Leertaste */
 +            gui_internal_keyboard_key(this, wkbd, i == 2 ? space : ""," ",max_w,max_h);
 +        KEY(".");
-+        KEY("/");
++        if (los)
++            citigo_los_key(this, wkbd, max_w, max_h);
++        else
++            KEY("/");
          UMLAUT();
 -        gui_internal_keyboard_key(this, wkbd, backspace,"\b",max_w,max_h);
      }
-     if ((mode & VKBD_LAYOUT_MASK) == VKBD_NUMERIC) {
+-    if ((mode & VKBD_LAYOUT_MASK) == VKBD_NUMERIC) {
++    if ((mode & VKBD_LAYOUT_MASK) == VKBD_NUMERIC && citigo_suche_aktiv(this)) {
++        /* citigo: Hausnummern – Ziffern, Buchstabenzusätze, Los */
++        static const char *const ziffern[] = {"1","2","3","4","5","6","7","8","9","0","a","b","c","d","-","/"};
++        for (i = 0 ; i < 16 ; i++)
++            KEY((char *)ziffern[i]);
++        MODE(VKBD_LATIN_UPPER);
++        wk=gui_internal_keyboard_key_data(this, wkbd, hide, 2, gui_internal_keyboard_change, wkbdb, NULL,max_w,max_h);
++        wk->datai = mode | VKBD_FLAG_1024;
++        KEY(" ");
++        KEY(" ");
++        KEY(" ");
++        gui_internal_keyboard_key(this, wkbd, backspace,"\b",max_w,max_h);
++        citigo_los_key(this, wkbd, max_w, max_h);
++        citigo_los_key(this, wkbd, max_w, max_h);
++    } else if ((mode & VKBD_LAYOUT_MASK) == VKBD_NUMERIC) {
          for (i = 0 ; i < 10 ; i++) {
-@@ -276,7 +284,7 @@
+             char text[]= {'0'+i,'\0'};
+             KEY(text);
+@@ -276,7 +322,7 @@
              MODE(VKBD_GREEK_UPPER);
              KEY("-");
              KEY("'");
@@ -2899,7 +2956,7 @@
              wk->datai = mode | VKBD_FLAG_1024;
              SPACER();
              SPACER();
-@@ -287,7 +295,7 @@
+@@ -287,7 +333,7 @@
                  MODE(VKBD_GREEK_UPPER);
              MODE(VKBD_CYRILLIC_UPPER);
              MODE(VKBD_CYRILLIC_LOWER);
@@ -2908,7 +2965,7 @@
              wk->datai = mode | VKBD_FLAG_1024;
              MODE(VKBD_LATIN_UPPER);
              MODE(VKBD_LATIN_LOWER);
-@@ -409,7 +417,7 @@
+@@ -409,7 +455,7 @@
          SPACER();
          gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
  
@@ -2917,7 +2974,7 @@
          wk->datai = mode | VKBD_FLAG_1024;
  
          SWCASE();
-@@ -462,7 +470,7 @@
+@@ -462,7 +508,7 @@
          SPACER();
          gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
  
@@ -2926,7 +2983,7 @@
          wk->datai = mode | VKBD_FLAG_1024;
  
          SWCASE();
-@@ -515,7 +523,7 @@
+@@ -515,7 +561,7 @@
          SPACER();
          gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
  
@@ -2935,7 +2992,7 @@
          wk->datai = mode | VKBD_FLAG_1024;
  
          SWCASE();
-@@ -568,7 +576,7 @@
+@@ -568,7 +614,7 @@
          SPACER();
          gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
  
@@ -2944,7 +3001,7 @@
          wk->datai = mode | VKBD_FLAG_1024;
  
          SWCASE();
-@@ -609,7 +617,7 @@
+@@ -609,7 +655,7 @@
          gui_internal_keyboard_key(this, wkbd, space," ",max_w,max_h);
          SPACER();
  
@@ -3070,12 +3127,17 @@
                                  gra_priv->pPixelData[destPixel] = RGB ( ((65535 - overlay->transparent_color.a) * GetRValue(
 --- a/navit/gui/internal/gui_internal_search.c
 +++ b/navit/gui/internal/gui_internal_search.c
-@@ -288,7 +288,95 @@
-         g_free(folded_query);
-     }
+@@ -1,5 +1,6 @@
+ #include <glib.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include "config.h"
+ #include "color.h"
+ #include "coord.h"
+@@ -290,6 +291,111 @@
      return match_quality;
-+}
-+
+ }
+ 
 +/* ---- citigo-navi: Ziel bestätigen und losfahren ------------------------------------------ */
 +static struct pcoord citigo_c_ort, citigo_c_strasse;
 +static char citigo_n_ort[128], citigo_n_strasse[128];
@@ -3089,7 +3151,10 @@
 +    *gueltig = 1;
 +}
 +
++static int citigo_stufe;   /* 3 Ort, 5 Straße, 6 Hausnummer: für die Los-Taste der Tastatur */
++
 +static void citigo_navigieren(struct gui_priv *this, struct pcoord *c, char *name) {
++    dbg(lvl_error, "citigo: Ziel %s (%d,%d)", name ? name : "?", c->x, c->y);
 +    navit_set_destination(this->nav, c, name, 1);
 +    gui_internal_prune_menu(this, NULL);
 +}
@@ -3153,6 +3218,8 @@
 +            }
 +        }
 +    }
++    dbg(lvl_error, "citigo: Los ohne Treffer, Stufe %d, Ort %d, Straße %d", wm->datai, citigo_ort_gueltig,
++        citigo_strasse_gueltig);
 +    if (wm->datai == 6 && citigo_strasse_gueltig) {
 +        citigo_navigieren(this, &citigo_c_strasse, citigo_n_strasse);
 +        return;
@@ -3161,12 +3228,25 @@
 +        citigo_navigieren(this, &citigo_c_ort, citigo_n_ort);
 +        return;
 +    }
- }
++}
++
++/* Los-Taste auf der Tastatur: wie der Los-Knopf neben dem Eingabefeld */
++void citigo_los_taste(struct gui_priv *this, struct widget *wm, void *data) {
++    struct widget w;
++    memset(&w, 0, sizeof(w));
++    w.datai = citigo_stufe;
++    citigo_los(this, &w, NULL);
++}
++
++int citigo_suche_aktiv(struct gui_priv *this) {
++    return citigo_stufe && gui_internal_menu_data(this)->search_list != NULL;
++}
 +/* ---------------------------------------------------------------------------------------- */
- 
++
  static struct widget* gui_internal_create_resultlist_entry(struct gui_priv *this, struct search_list_result *res,
          char *result_main_label,
-@@ -303,7 +391,7 @@
+         char *result_sublabel, void *param, char *widget_name, struct item *item) {
+@@ -303,7 +409,7 @@
          gui_internal_widget_append(resultlist_entry, entry_sublabel);
          gui_internal_widget_append(entry_sublabel, gui_internal_label_new(this, result_main_label));
          gui_internal_widget_append(entry_sublabel, gui_internal_label_font_new(this, result_sublabel, 1));
@@ -3175,7 +3255,7 @@
          resultlist_entry->data=param;
          resultlist_entry->state |= STATE_SENSITIVE;
          resultlist_entry->speech=g_strdup(result_main_label);
-@@ -311,7 +399,7 @@
+@@ -311,7 +417,7 @@
          resultlist_entry=gui_internal_button_new_with_callback(this, result_main_label,
                           image_new_xs(this, res->country->flag),
                           gravity_left_center|orientation_horizontal|flags_fill,
@@ -3184,7 +3264,7 @@
      }
      resultlist_entry->name=widget_name;
      if (res->c)
-@@ -538,20 +626,26 @@
+@@ -538,20 +644,29 @@
              wb->func = gui_internal_search_country;
          else
              wb->func = gui_internal_back;
@@ -3193,6 +3273,7 @@
 +        wnext=gui_internal_image_new(this, image_new_s(this, "gui_citigo_los"));
 +        wnext->func=citigo_los;
 +        wnext->datai=3;
++        citigo_stufe=3;
 +        citigo_ort_gueltig = citigo_strasse_gueltig = 0;
          g_free(country);
      } else if (!strcmp(type,"Street")) {
@@ -3204,6 +3285,7 @@
 +        wnext=gui_internal_image_new(this, image_new_s(this, "gui_citigo_los"));
 +        wnext->func=citigo_los;
 +        wnext->datai=5;
++        citigo_stufe=5;
      } else if (!strcmp(type,"House number")) {
          gui_internal_widget_append(we, wb=gui_internal_image_new(this, image_new_xs(this, "gui_select_street")));
          wb->state |= STATE_SENSITIVE;
@@ -3212,6 +3294,7 @@
 +        wnext=gui_internal_image_new(this, image_new_s(this, "gui_citigo_los"));
 +        wnext->func=citigo_los;
 +        wnext->datai=6;
++        citigo_stufe=6;
      }
      gui_internal_widget_append(we, wk=gui_internal_label_new(this, NULL));
      if (wnext) {
@@ -3305,3 +3388,12 @@
  // USE_PORTAUDIO or USE_PULSEAUDIO are now defined in the makefile
  //#define USE_PORTAUDIO
  //#define USE_PULSEAUDIO
+--- a/navit/gui/internal/gui_internal_search.h
++++ b/navit/gui/internal/gui_internal_search.h
+@@ -7,4 +7,6 @@
+ void gui_internal_search_house_number_in_street(struct gui_priv *this, struct widget *widget, void *data);
+ void gui_internal_search_street_in_town(struct gui_priv *this, struct widget *widget, void *data);
+ void gui_internal_search_town_in_country(struct gui_priv *this, struct widget *widget);
++void citigo_los_taste(struct gui_priv *this, struct widget *wm, void *data);
++int citigo_suche_aktiv(struct gui_priv *this);
+ /* end of prototypes */

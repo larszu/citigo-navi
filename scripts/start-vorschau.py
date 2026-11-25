@@ -28,8 +28,8 @@ def txt(x, y, w, h, s, groesse, farbe, gewicht=400, anker="start"):
 
 def ring(name, kasten, x, y, anteil, b64):
     stufe = max(0, min(STUFEN - 1, round(anteil * (STUFEN - 1))))
-    return (f'<svg x="{x}" y="{y}" width="{kasten}" height="{kasten}" viewBox="{stufe*kasten} 0 {kasten} {kasten}">'
-            f'<image href="data:image/png;base64,{b64}" width="{kasten*STUFEN}" height="{kasten}"/></svg>')
+    return (f'<svg x="{x}" y="{y}" width="{kasten}" height="{kasten}" viewBox="{(stufe % 3)*kasten} {(stufe // 3)*kasten} {kasten} {kasten}">'
+            f'<image href="data:image/png;base64,{b64}" width="{kasten*3}" height="{kasten*7}"/></svg>')
 
 
 def seite(bg, inhalt):

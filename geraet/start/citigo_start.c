@@ -62,63 +62,129 @@ static const COLORREF C_TEXT = RGB(0xee, 0xf2, 0xf5), C_LEISE = RGB(0x8b, 0x96, 
 
 /* ---------- Grafiken ---------- */
 
-/* Schritt-Protokoll auf der SD-Karte (max. 64 KB), damit Abstürze eingegrenzt werden können */
-static void schritt(const char *was) {
-    FILE *f = _wfopen(L"\\Storage Card\\citigo-log\\citigo_start.txt", L"a");
-    if (!f)
+/* Schritt-Protokoll auf der SD-Karte (max. 64 KB), sofort durchgeschrieben, damit Abstürze eingegrenzt werden können */
+#define LOGDATEI L"\\Storage Card\\citigo-log\\citigo_start.txt"
+#define MARKE L"\\Storage Card\\citigo-log\\citigo_start_laeuft.txt"
+#define OHNE L"\\Storage Card\\citigo-log\\citigo_start_ohne.txt"
+
+static void datei_anhaengen(const wchar_t *pfad, const char *zeile, int leeren) {
+    HANDLE f = CreateFileW(pfad, GENERIC_WRITE, 0, NULL, leeren ? CREATE_ALWAYS : OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, NULL);
+    DWORD n;
+    if (f == INVALID_HANDLE_VALUE)
         return;
-    fseek(f, 0, SEEK_END);
-    if (ftell(f) > 65536) {
-        fclose(f);
-        f = _wfopen(L"\\Storage Card\\citigo-log\\citigo_start.txt", L"w");
-        if (!f)
+    if (!leeren && GetFileSize(f, NULL) > 65536) {
+        CloseHandle(f);
+        f = CreateFileW(pfad, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, NULL);
+        if (f == INVALID_HANDLE_VALUE)
             return;
     }
-    fprintf(f, "%lu %s\n", (unsigned long)GetTickCount(), was);
-    fclose(f);
+    SetFilePointer(f, 0, NULL, FILE_END);
+    WriteFile(f, zeile, strlen(zeile), &n, NULL);
+    FlushFileBuffers(f);
+    CloseHandle(f);
 }
 
+static void schritt(const char *was) {
+    char z[160];
+    _snprintf(z, sizeof(z), "%lu %s\r\n", (unsigned long)GetTickCount(), was);
+    z[sizeof(z) - 1] = 0;
+    datei_anhaengen(LOGDATEI, z, 0);
+}
+
+/* Selbstheilung: vor jedem riskanten Teil eine Marke setzen. Stürzt das Gerät dabei ab, steht die Marke
+   beim nächsten Start noch da; das Teil kommt dann auf die Ohne-Liste und wird künftig übersprungen. */
+static char ohne_liste[512];
+
+static void marke_setzen(const char *teil) {
+    datei_anhaengen(MARKE, teil, 1);
+    schritt(teil);
+}
+
+static void selbstheilung_laden(void) {
+    char rest[64];
+    DWORD n = 0;
+    HANDLE f = CreateFileW(MARKE, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        if (ReadFile(f, rest, sizeof(rest) - 1, &n, NULL) && n > 0) {
+            char z[96];
+            rest[n] = 0;
+            _snprintf(z, sizeof(z), "%s\r\n", rest);
+            z[sizeof(z) - 1] = 0;
+            datei_anhaengen(OHNE, z, 0);
+            schritt("letzter Start abgestuerzt bei:");
+            schritt(rest);
+        }
+        CloseHandle(f);
+        DeleteFileW(MARKE);
+    }
+    f = CreateFileW(OHNE, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        n = 0;
+        ReadFile(f, ohne_liste, sizeof(ohne_liste) - 1, &n, NULL);
+        ohne_liste[n] = 0;
+        CloseHandle(f);
+    }
+}
+
+static int ohne(const char *teil) {
+    return strstr(ohne_liste, teil) != NULL;
+}
+
+static void marke_loeschen(void) {
+    DeleteFileW(MARKE);
+}
+
+/* 24-bit-BMP direkt in eine DIB-Section lesen (kein zweiter Puffer) */
 static int bmp_laden(const wchar_t *name, struct bild *b) {
     wchar_t pfad[MAX_PATH];
+    char teil[64];
     HANDLE f;
-    DWORD gelesen, groesse;
-    unsigned char *daten;
-    BITMAPFILEHEADER *fh;
-    BITMAPINFOHEADER *ih;
-    void *bits;
+    DWORD gelesen, zeile, menge;
+    BITMAPFILEHEADER fh;
+    BITMAPINFOHEADER ih;
+    void *bits = NULL;
     HDC dc;
+    _snprintf(teil, sizeof(teil), "bild %ls", name);
+    teil[sizeof(teil) - 1] = 0;
+    if (ohne(teil)) {
+        schritt("uebersprungen (Ohne-Liste)");
+        return 0;
+    }
+    marke_setzen(teil);
     wcscpy(pfad, ORDNER);
     wcscat(pfad, name);
     f = CreateFileW(pfad, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     if (f == INVALID_HANDLE_VALUE)
         return 0;
-    groesse = GetFileSize(f, NULL);
-    daten = (unsigned char *)LocalAlloc(LMEM_FIXED, groesse);
-    if (!daten || !ReadFile(f, daten, groesse, &gelesen, NULL) || gelesen != groesse || groesse < 54) {
+    if (!ReadFile(f, &fh, sizeof(fh), &gelesen, NULL) || gelesen != sizeof(fh) ||
+        !ReadFile(f, &ih, sizeof(ih), &gelesen, NULL) || gelesen != sizeof(ih) ||
+        fh.bfType != 0x4d42 || ih.biBitCount != 24 || ih.biCompression != BI_RGB ||
+        ih.biWidth <= 0 || ih.biWidth > 1024 || ih.biHeight <= 0 || ih.biHeight > 1200) {
         CloseHandle(f);
-        if (daten)
-            LocalFree(daten);
+        schritt("bild ungueltig");
         return 0;
     }
-    CloseHandle(f);
-    fh = (BITMAPFILEHEADER *)daten;
-    ih = (BITMAPINFOHEADER *)(daten + sizeof(BITMAPFILEHEADER));
-    if (fh->bfType != 0x4d42 || ih->biBitCount != 24 || fh->bfOffBits >= groesse) {
-        LocalFree(daten);
-        return 0;
-    }
+    zeile = ((ih.biWidth * 3 + 3) & ~3);
+    menge = zeile * ih.biHeight;
+    ih.biSize = sizeof(ih);
+    ih.biSizeImage = 0;
+    ih.biClrUsed = 0;
     dc = GetDC(NULL);
-    b->h = CreateDIBSection(dc, (BITMAPINFO *)ih, DIB_RGB_COLORS, &bits, NULL, 0);
+    b->h = CreateDIBSection(dc, (BITMAPINFO *)&ih, DIB_RGB_COLORS, &bits, NULL, 0);
     ReleaseDC(NULL, dc);
-    if (!b->h) {
-        LocalFree(daten);
+    if (!b->h || !bits) {
+        CloseHandle(f);
+        schritt("DIB fehlgeschlagen");
+        b->h = NULL;
         return 0;
     }
-    memcpy(bits, daten + fh->bfOffBits, groesse - fh->bfOffBits < (DWORD)(((ih->biWidth * 3 + 3) & ~3) * ih->biHeight)
-           ? groesse - fh->bfOffBits : (DWORD)(((ih->biWidth * 3 + 3) & ~3) * ih->biHeight));
-    b->w = ih->biWidth;
-    b->hgt = ih->biHeight;
-    LocalFree(daten);
+    SetFilePointer(f, fh.bfOffBits, NULL, FILE_BEGIN);
+    if (!ReadFile(f, bits, menge, &gelesen, NULL))
+        gelesen = 0;
+    CloseHandle(f);
+    b->w = ih.biWidth;
+    b->hgt = ih.biHeight;
     return 1;
 }
 
@@ -345,7 +411,7 @@ static void ring(HDC dc, struct bild *b, int kasten, int x, int y, double anteil
     int stufe = (int)(anteil * (STUFEN - 1) + 0.5);
     if (stufe < 0) stufe = 0;
     if (stufe > STUFEN - 1) stufe = STUFEN - 1;
-    zeichne_bild(dc, b, x, y, stufe * kasten, 0, kasten, kasten);
+    zeichne_bild(dc, b, x, y, (stufe % 3) * kasten, (stufe / 3) * kasten, kasten, kasten);
 }
 
 static void zeichne(HDC dc) {
@@ -518,11 +584,12 @@ static LRESULT CALLBACK proz(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         HGDIOBJ alt = SelectObject(m, puffer);
         static int gemalt;
         if (gemalt < 3)
-            schritt("zeichnen beginnt");
+            marke_setzen("zeichnen");
         zeichne(m);
         if (gemalt < 3) {
             schritt("zeichnen fertig");
-            gemalt++;
+            if (++gemalt == 3)
+                marke_loeschen();
         }
         BitBlt(dc, 0, 0, 480, 272, m, 0, 0, SRCCOPY);
         SelectObject(m, alt);
@@ -553,20 +620,22 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show) {
         return 0;
     }
     schritt("start");
+    selbstheilung_laden();
     bmp_laden(L"bg_start.bmp", &bg_start);
     bmp_laden(L"bg_fahrzeug.bmp", &bg_fahrzeug);
     bmp_laden(L"bg_fahrdaten.bmp", &bg_fahrdaten);
     bmp_laden(L"ring_gross.bmp", &ring_gross);
     bmp_laden(L"ring_eco.bmp", &ring_eco);
     schritt("bilder geladen");
+    marke_setzen("ini");
     ini_lesen();
-    schritt("ini gelesen");
+    marke_setzen("schriften");
     f_klein = schrift(12, FW_NORMAL);
     f_mittel = schrift(15, FW_SEMIBOLD);
     f_gross = schrift(22, FW_NORMAL);
     f_riesig = schrift(36, FW_LIGHT);
-    f_uhr = schrift(110, FW_LIGHT);
-    schritt("schriften erzeugt");
+    f_uhr = schrift(ohne("zeichnen") ? 64 : 110, FW_LIGHT);   /* nach Absturz beim Zeichnen: kleinere Uhr */
+    marke_setzen("fenster");
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = proz;
     wc.hInstance = inst;

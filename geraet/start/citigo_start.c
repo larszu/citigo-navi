@@ -542,6 +542,8 @@ static void navigation(void) {
     }
 }
 
+static int skoda_gewollt;   /* 1 = Nutzer hat das Skoda-Menü über „Einstellungen" geöffnet */
+
 static void tippen(int x, int y) {
     letzte_eingabe = GetTickCount();
     if (seite == S_UHR) {
@@ -565,8 +567,10 @@ static void tippen(int x, int y) {
             seite = S_FAHRZEUG;
         else if (x >= 168 && x < 316)
             seite = S_FAHRDATEN;
-        else if (x >= 324 && x < 472)
+        else if (x >= 324 && x < 472) {
+            skoda_gewollt = 1;   /* Einstellungen: Skoda-Menü bewusst geöffnet */
             nach_vorn(FindWindowW(NULL, L"UserShell"));
+        }
     }
 }
 
@@ -580,6 +584,15 @@ static LRESULT CALLBACK proz(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         navi_lesen();
         vw_oeffnen();
         bt_diagnose();
+        {   /* Skoda-Menü nur im Hintergrund: drängt es sich ungefragt nach vorn, wieder nach hinten */
+            static int gemeldet;
+            HWND skoda = FindWindowW(NULL, L"UserShell");
+            if (skoda && !skoda_gewollt && GetForegroundWindow() == skoda) {
+                nach_vorn(h);
+                if (gemeldet++ < 20)
+                    schritt("Skoda-Menue war vorne -> zurueck nach hinten");
+            }
+        }
         if (seite == S_START && GetForegroundWindow() == h && GetTickCount() - letzte_eingabe > SPERRE_MS
             && !FindWindowW(L"NAVGRA", NULL))
             seite = S_UHR;
@@ -608,6 +621,7 @@ static LRESULT CALLBACK proz(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_ACTIVATE:
         if (LOWORD(wp) != WA_INACTIVE) {
+            skoda_gewollt = 0;
             letzte_eingabe = GetTickCount();
             InvalidateRect(h, NULL, FALSE);
         }

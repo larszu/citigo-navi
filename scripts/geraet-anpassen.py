@@ -44,7 +44,8 @@ def main():
         for rel in DEVMODE:
             shutil.copyfile(BACKUP / rel, ziel / rel)
         shutil.rmtree(ziel / "citigo", ignore_errors=True)
-        print("zurück: Protokollzeile, Entwicklermodus, citigo-Ordner")
+        shutil.copyfile(BACKUP / "ErrorReporter.ini", ziel / "ErrorReporter.ini")
+        print("zurück: Protokollzeile, Entwicklermodus, citigo-Ordner, ErrorReporter.ini")
         return
 
     # Startprotokoll
@@ -73,6 +74,17 @@ def main():
         start = start.replace(anker, anker + WERKBANK, 1)
         schreiben(ziel / START, start)
     print("Startprotokoll eingebunden (+ Werkbank-Modus)")
+
+    # Absturz eines einzelnen Programms soll nicht mehr das ganze Gerät neu starten
+    # (ErrorReporter.exe ist JIT-Debugger; ResetAfterException=1 -> SetSystemPowerState RESET, siehe docs/skoda-shell-analyse.md)
+    er = ziel / "ErrorReporter.ini"
+    if er.exists():
+        t = lesen(er)
+        t2 = t.replace("ResetAfterException=1", "ResetAfterException=0")
+        if "ResetAfterException=0" not in t2:
+            sys.exit("ErrorReporter.ini: Schalter nicht gefunden")
+        schreiben(er, t2)
+        print("ErrorReporter: kein Geräte-Neustart mehr bei Programmabsturz")
 
     # Entwicklermodus
     for rel in DEVMODE:

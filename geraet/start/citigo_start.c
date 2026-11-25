@@ -569,7 +569,7 @@ static void tippen(int x, int y) {
             seite = S_FAHRDATEN;
         else if (x >= 324 && x < 472) {
             skoda_gewollt = 1;   /* Einstellungen: Skoda-Menü bewusst geöffnet */
-            nach_vorn(FindWindowW(NULL, L"UserShell"));
+            nach_vorn(FindWindowW(L"VwUserShell", NULL));
         }
     }
 }
@@ -586,7 +586,7 @@ static LRESULT CALLBACK proz(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         bt_diagnose();
         {   /* Skoda-Menü nur im Hintergrund: drängt es sich ungefragt nach vorn, wieder nach hinten */
             static int gemeldet;
-            HWND skoda = FindWindowW(NULL, L"UserShell");
+            HWND skoda = FindWindowW(L"VwUserShell", NULL);
             if (skoda && !skoda_gewollt && GetForegroundWindow() == skoda) {
                 nach_vorn(h);
                 if (gemeldet++ < 20)

@@ -518,17 +518,25 @@ static void nach_vorn(HWND h) {
     if (!h)
         return;
     ShowWindow(h, SW_SHOW);
-    SetForegroundWindow((HWND)((ULONG)h | 1));
+    SetForegroundWindow((HWND)((ULONG_PTR)h | 1));
 }
 
 static void navigation(void) {
     HWND h = FindWindowW(L"NAVGRA", NULL);
     PROCESS_INFORMATION pi;
+#ifndef UNDER_CE
+    STARTUPINFOW si_desk;   /* Desktop-Windows (Wine-Test) verlangt STARTUPINFO, CE erwartet NULL */
+    STARTUPINFOW *si = &si_desk;
+    memset(&si_desk, 0, sizeof(si_desk));
+    si_desk.cb = sizeof(si_desk);
+#else
+    void *si = NULL;
+#endif
     if (h) {
         nach_vorn(h);
         return;
     }
-    if (CreateProcessW(NAVIT_EXE, NULL, NULL, NULL, FALSE, 0, NULL, NULL, NULL, &pi)) {
+    if (CreateProcessW(NAVIT_EXE, NULL, NULL, NULL, FALSE, 0, NULL, NULL, si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
@@ -611,6 +619,9 @@ static LRESULT CALLBACK proz(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, msg, wp, lp);
 }
 
+#ifndef UNDER_CE
+#define WinMain wWinMain
+#endif
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show) {
     WNDCLASSW wc;
     MSG msg;
@@ -646,6 +657,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmd, int show) {
     schritt(fenster ? "fenster erzeugt" : "fenster FEHLER");
     if (!fenster)
         return 1;
+    nach_vorn(fenster);   /* vor das Skoda-Menü */
     letzte_eingabe = GetTickCount();
     SetTimer(fenster, 1, 1000, NULL);
     navi_lesen();

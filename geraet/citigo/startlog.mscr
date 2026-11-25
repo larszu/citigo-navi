@@ -49,6 +49,12 @@ ProbeLaeuft = 0
 # TMC: Navit nutzt den Empfaenger selbst (traffic citigo_tmc); kein eigener Mitschnitt mehr
 ShellSeit = -1
 TmcLaeuft = 0
+# Citigo Start (eigener Startbildschirm) vor das Skoda-Menue legen, sobald dieses 10 s laeuft.
+# Das Skoda-Menue bleibt im Hintergrund (Bluetooth, Telefon, Fahrzeugdaten haengen daran).
+# Schutz gegen Neustart-Schleifen: steht die Absturzmarke vom letzten Mal noch, diesmal nicht automatisch starten.
+StartGestartet = 0
+StartExe = "\My Flash Disk\citigo\start\citigo_start.exe"
+StartMarke = "\Storage Card\citigo-log\citigo_start_laeuft.txt"
 While ( Runde < 36 )
   Stand = ""
   If ( ProcExists("BTCore.exe") )
@@ -61,6 +67,15 @@ While ( Runde < 36 )
     Stand = Stand & " Startbildschirm"
     If ( ShellSeit < 0 )
       ShellSeit = Runde
+    EndIf
+    If ( StartGestartet = 0 AND (Runde - ShellSeit) >= 2 AND FileExists(StartExe) )
+      StartGestartet = 1
+      If ( FileExists(StartMarke) )
+        WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " t=" & (Warte + Runde * 5) & " Citigo Start NICHT automatisch (letzter Start abgestuerzt)" & "^LF^", TRUE)
+      Else
+        Run(StartExe)
+        WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " t=" & (Warte + Runde * 5) & " Citigo Start gestartet" & "^LF^", TRUE)
+      EndIf
     EndIf
   EndIf
   If ( ProcExists("VwCommunicationExe.exe") )
@@ -76,6 +91,9 @@ While ( Runde < 36 )
   EndIf
   If ( ProcExists("MediaPlayer.exe") )
     Stand = Stand & " Mediaplayer"
+  EndIf
+  If ( ProcExists("citigo_start.exe") )
+    Stand = Stand & " CitigoStart"
   EndIf
   If ( ProcExists("navit.exe") )
     Stand = Stand & " Navit"

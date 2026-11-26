@@ -55,6 +55,9 @@ TmcLaeuft = 0
 StartGestartet = 0
 StartExe = "\My Flash Disk\citigo\start\citigo_start.exe"
 StartMarke = "\Storage Card\citigo-log\citigo_start_laeuft.txt"
+# Navit laeuft immer im Hintergrund mit: GPS stellt die Uhr, zaehlt Fahrdaten, TMC
+NavitExe = "\My Flash Disk\Apps\Navit\navit.exe"
+NavitGestartet = 0
 While ( Runde < 36 )
   Stand = ""
   If ( ProcExists("BTCore.exe") )
@@ -68,7 +71,14 @@ While ( Runde < 36 )
     If ( ShellSeit < 0 )
       ShellSeit = Runde
     EndIf
-    If ( StartGestartet = 0 AND (Runde - ShellSeit) >= 2 AND FileExists(StartExe) )
+    If ( NavitGestartet = 0 AND (Runde - ShellSeit) >= 1 AND FileExists(NavitExe) )
+      NavitGestartet = 1
+      If ( NOT ProcExists("navit.exe") )
+        Run(NavitExe)
+        WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " t=" & (Warte + Runde * 5) & " Navit im Hintergrund gestartet" & "^LF^", TRUE)
+      EndIf
+    EndIf
+    If ( StartGestartet = 0 AND (Runde - ShellSeit) >= 3 AND FileExists(StartExe) )
       StartGestartet = 1
       If ( FileExists(StartMarke) )
         WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " t=" & (Warte + Runde * 5) & " Citigo Start NICHT automatisch (letzter Start abgestuerzt)" & "^LF^", TRUE)
@@ -105,4 +115,25 @@ While ( Runde < 36 )
   Sleep(5000)
   Runde = Runde + 1
 EndWhile
-WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " ENDE" & "^LF^", TRUE)
+WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " ENDE Startphase, Waechter laeuft" & "^LF^", TRUE)
+
+# Waechter: abgestuerzte Programme wieder starten (je hoechstens 5x pro Fahrt, damit nichts im Kreis laeuft)
+NeuStart = 0
+NeuNavit = 0
+While ( 1 = 1 )
+  Sleep(5000)
+  If ( StartGestartet = 1 AND NeuStart < 5 AND NOT ProcExists("citigo_start.exe") AND NOT FileExists(StartMarke) )
+    Run(StartExe)
+    NeuStart = NeuStart + 1
+    WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " Citigo Start war beendet -> neu gestartet (" & NeuStart & ")" & "^LF^", TRUE)
+  EndIf
+  If ( NavitGestartet = 1 AND NeuNavit < 5 AND NOT ProcExists("navit.exe") )
+    Run(NavitExe)
+    NeuNavit = NeuNavit + 1
+    WriteFile(Datei, FormatTime("Y-m-d H:i:s") & " Navit war beendet -> neu gestartet (" & NeuNavit & ")" & "^LF^", TRUE)
+    Sleep(8000)
+    If ( ProcExists("citigo_start.exe") )
+      Run(StartExe)
+    EndIf
+  EndIf
+EndWhile

@@ -388,6 +388,12 @@ static void uhrzeit(char *s, char *datum) {
     static const char *monate[] = {"Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
                                    "Oktober", "November", "Dezember"};
     GetLocalTime(&st);
+    if (st.wYear < 2024) {   /* Uhr noch nicht aus dem GPS gestellt */
+        strcpy(s, "--:--");
+        if (datum)
+            strcpy(datum, "Uhrzeit kommt mit GPS");
+        return;
+    }
     sprintf(s, "%02d:%02d", st.wHour, st.wMinute);
     if (datum)
         sprintf(datum, "%s, %d. %s", tage[st.wDayOfWeek % 7], st.wDay, monate[(st.wMonth + 11) % 12]);
@@ -470,7 +476,10 @@ static void zeichne(HDC dc) {
         text(dc, f_mittel, C_TEXT, 24, 244, 100, 20, DT_LEFT, s);
         sprintf(s, vw_wert(W_OEL, &v) ? "%.0f °C" : "–", v);
         text(dc, f_mittel, C_TEXT, 141, 244, 100, 20, DT_LEFT, s);
-        sprintf(s, vw_wert(W_GANG, &v) ? "%.0f" : "–", v);
+        if (vw_wert(W_GANG, &v))
+            sprintf(s, v < 0.5 ? "N" : "%.0f", v);
+        else
+            strcpy(s, "–");
         text(dc, f_mittel, C_TEXT, 258, 244, 100, 20, DT_LEFT, s);
         sprintf(s, vw_wert(W_SPANNUNG, &v) ? "%.1f V" : "–", v);
         text(dc, f_mittel, C_TEXT, 375, 244, 100, 20, DT_LEFT, s);

@@ -26,7 +26,7 @@ while [ "$(date +%s)" -lt "$ENDE" ]; do
     fi
     if [ $aufgespielt = 1 ] && [ $gesichert = 0 ]; then
       mkdir -p "$SICHERUNG"
-      COPYFILE_DISABLE=1 rsync -rt --inplace --modify-window=2 --no-perms /Volumes/NAVIGON/ "$SICHERUNG/" && gesichert=1 && echo "$(date +%T) GERÄT GESICHERT nach $SICHERUNG"
+      COPYFILE_DISABLE=1 rsync -rt --inplace --modify-window=2 --no-perms --exclude .Spotlight-V100 --exclude .fseventsd --exclude .Trashes /Volumes/NAVIGON/ "$SICHERUNG/" && gesichert=1 && echo "$(date +%T) GERÄT GESICHERT nach $SICHERUNG"
     fi
     if [ -d /Volumes/NAVIT/citigo-log ]; then
       L="$ROOT/geraet-logs/$(date +%Y%m%d-%H%M)"; mkdir -p "$L"

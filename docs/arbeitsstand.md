@@ -1,4 +1,15 @@
-# Arbeitsstand Citigo-Navi (28.11.2026)
+# Arbeitsstand Citigo-Navi (09.12.2026)
+
+- Startschleife vom 28.11. war der Akku; das Gerät startet normal.
+- Commit 0450772 (Navit-Autostart, Uhr aus GPS, Wächter, neue fahrzeug.ini) ist aufgespielt und geprüft.
+- Aufspielen bei Wackelkontakt (USB hält nur ~30 s): `bash scripts/warten-und-aufspielen.sh` (wartet, Wichtiges zuerst, sichert danach).
+- Original-Sicherung `~/navigon-backup/NAVIGON-183834` fehlt; neue Sicherung `~/navigon-backup/NAVIGON-20261209` enthält bereits die eigenen Änderungen. `original-wiederherstellen.sh` und `geraet-anpassen.py --zurueck` brauchen die alte Sicherung.
+- Logs vom 09.12.: `geraet-logs/20261209-1709`, `-1922`, `-1923`.
+- Als Nächstes: Fahrtest auswerten (Uhr, Öl, Außentemperatur, Gang, Bordnetz gegen Kombiinstrument), Logs vom Gerät holen.
+
+---
+
+# Vorheriger Stand (28.11.2026)
 
 Übergabe für die nächste Sitzung. Alles Folgende ist im Repo `main` gesichert (letzter Code-Commit 0450772).
 

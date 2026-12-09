@@ -8,6 +8,7 @@ Navit erscheint dadurch im Apps-Menü des VW-Startbildschirms.
 Startskript, Bluetooth, Navigon und Fahrzeugkommunikation bleiben unberührt.
 """
 import re
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -251,8 +252,18 @@ def main() -> int:
         fh.write(APPINFO.format(names=names))
 
     # Laufzeit-DLLs, die jede App im Apps-Ordner mitbringt (aus der eigenen Sicherung)
+    # Sicherung fehlt seit 12/2026 auf dem Mac -> ersatzweise vom Gerät selbst
+    navi = Path(os.environ.get("NAVI_ZIEL", "/Volumes/NAVIGON"))
     for dll in ("NgAlloc.dll", "Png.dll"):
-        shutil.copy2(BACKUP / "Apps" / "ManualReader" / dll, APP / dll)
+        quellen = [BACKUP / "Apps" / "ManualReader" / dll, ROOT / "assets" / "laufzeit" / dll,
+                   navi / "Apps" / "ManualReader" / dll, navi / "Apps" / "Navit" / dll]
+        quelle = next((q for q in quellen if q.is_file()), None)
+        if quelle is None:
+            sys.exit(f"{dll} nicht gefunden (Sicherung, assets/laufzeit, Gerät)")
+        shutil.copy2(quelle, APP / dll)
+        (ROOT / "assets" / "laufzeit").mkdir(parents=True, exist_ok=True)
+        if not (ROOT / "assets" / "laufzeit" / dll).exists():
+            shutil.copy2(quelle, ROOT / "assets" / "laufzeit" / dll)
     for k in (ROOT / "assets" / "knoepfe").glob("*.png"):
         shutil.copy2(k, APP / "icons" / k.name)
     symbole = ROOT / "assets" / "gui-symbole"
